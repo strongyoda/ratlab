@@ -123,6 +123,18 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--i
 
 .rat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 10px; }
 
+/* 랫드 명부: 배치가 있는 코호트(14~)는 군 안에서 배치별 낱장으로 묶는다.
+   6칸 고정 — 12마리 배치면 윗줄 01~06(월 결찰) · 아랫줄 07~12(화 결찰) */
+.batch-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.batch-box { border: 1px solid var(--rule); border-radius: 2px; background: var(--sheet); padding: 6px 8px 8px; }
+.batch-box-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+    font-size: 0.78rem; font-weight: 800; color: var(--ink); border-bottom: 1px dashed var(--rule); padding-bottom: 3px; margin-bottom: 6px; }
+.batch-box-count { font-family: var(--font-mono); font-weight: 600; color: var(--ink-soft); font-size: 0.72rem; }
+.rat-grid.batch-grid { grid-template-columns: repeat(6, 40px); gap: 6px; }
+
+/* 랫드 상세 → 명부로 돌아왔을 때 보던 개체 표시 */
+.rat-badge-focus { outline: 3px solid var(--ink-blue); outline-offset: 2px; }
+
 /* 개체 배지 = 표본 칸: 원형 대신 원장 셀. 진짜 button으로 쓰므로 리셋 포함 */
 .rat-badge {
     display: flex; justify-content: center; align-items: center;

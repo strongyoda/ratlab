@@ -598,11 +598,16 @@ async function go(view, targetId = null, specificTabId = null) {
     }
 
     // 5. Other Views
-    if(view === 'dash') { main.innerHTML = `<div id="dash-container">로딩 중...</div>`; loadDashboard(); }
-    else if(view === 'detail') { 
+    if(view === 'dash') { main.innerHTML = `<div id="dash-container">로딩 중...</div>`; loadDashboard(targetId); }
+    else if(view === 'detail') {
         main.innerHTML = `
         <div class="card">
-            <h3>랫드 상세</h3>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <h3 style="margin:0;">랫드 상세</h3>
+                <button type="button" class="btn-small db-tap" onclick="backToRatList()"
+                        style="width:auto; padding:6px 12px; background:var(--paper); color:var(--ink); outline:1px solid var(--rule); border:none; border-radius:2px; cursor:pointer; font-weight:bold;">
+                    <i class="material-icons" aria-hidden="true" style="font-size:1rem; vertical-align:text-bottom;">arrow_back</i> 랫드 명부</button>
+            </div>
             <div style="display:flex; gap:10px;">
                 <div style="flex:1;">
                     <label style="font-size:0.85rem; font-weight:bold; color:var(--navy);">코호트 선택</label>

@@ -201,7 +201,8 @@ function toggleIndividual() {
     });
 }
 
-async function loadDashboard() {
+// focusId: 랫드 상세에서 「← 랫드 명부」로 돌아올 때 그 개체 칸으로 스크롤하고 잠깐 표시한다
+async function loadDashboard(focusId = null) {
     try {
         const ratsData = await getRatsWithCache();
 
@@ -210,6 +211,18 @@ async function loadDashboard() {
         const memoSnap = await db.collection("cohortNotes").get();
         const noteData = {};
         memoSnap.forEach(d => noteData[d.id] = d.data());
+
+        // 배치 크기 (코호트 설정 housing.batchSize, 없으면 12) — 배치가 있는 코호트만 읽는다
+        const batchSizeOf = {};
+        if (ratsData.some(r => Number(r.cohort) >= BATCH_FROM_COHORT)) {
+            try {
+                const cfgSnap = await db.collection('cohortConfigs').get();
+                cfgSnap.forEach(d => {
+                    const n = Number(((d.data() || {}).housing || {}).batchSize);
+                    if (n > 0) batchSizeOf[d.id] = n;
+                });
+            } catch (e) { console.warn('배치 크기 읽기 실패 — 12로 묶습니다', e); }
+        }
 
         // 👇 [여기서부터 추가] 체중 비교를 위해 전체 체중 데이터를 불러와 랫드 ID별로 묶어줌
         const measSnap = await db.collection("measurements").get();
@@ -317,10 +330,38 @@ async function loadDashboard() {
                 <div style="border:1px solid var(--rule); border-radius:2px; padding:10px; background:var(--paper);">
                     <div style="font-weight:800; color:var(--ink); margin-bottom:8px; display:flex; align-items:center; border-bottom:1px dashed var(--rule); padding-bottom:5px;">
                         <span class="mono">${g}</span> ${gMemoHtml}
-                    </div>
-                    <div class="rat-grid">`;
+                    </div>`;
 
-                grp[c].groups[g].sort((a,b) => Number(a.num) - Number(b.num)).forEach(r => {
+                // 배치가 있는 코호트(14~)는 군 안에서 배치별로 작은 상자로 묶는다.
+                // 상자 안은 6칸씩 — 12마리 배치면 윗줄 01~06(월 결찰), 아랫줄 07~12(화 결찰)이 된다.
+                const groupRats = grp[c].groups[g].slice().sort((a,b) => Number(a.num) - Number(b.num));
+                const bSize = batchSizeOf[c] || 12;
+                const hasBatch = groupRats.some(r => getBatchNo(r, bSize));
+                const chunks = [];
+                if (hasBatch) {
+                    groupRats.forEach(r => {
+                        const b = getBatchNo(r, bSize) || 0;
+                        let ch = chunks.find(x => x.b === b);
+                        if (!ch) { ch = { b, rats: [] }; chunks.push(ch); }
+                        ch.rats.push(r);
+                    });
+                    chunks.sort((x, y) => x.b - y.b);
+                } else {
+                    chunks.push({ b: null, rats: groupRats });
+                }
+                if (hasBatch) html += `<div class="batch-row">`;
+
+                chunks.forEach(ch => {
+                if (hasBatch) {
+                    const alive = ch.rats.filter(r => r.status !== '사망').length;
+                    html += `<div class="batch-box">
+                        <div class="batch-box-head"><span class="mono">${ch.b ? 'B' + ch.b : '배치 없음'}</span><span class="batch-box-count">${alive}/${ch.rats.length}</span></div>
+                        <div class="rat-grid batch-grid">`;
+                } else {
+                    html += `<div class="rat-grid">`;
+                }
+
+                ch.rats.forEach(r => {
                     let statusClass = 'rat-badge';
                     if(r.status === '사망') statusClass += ' status-dead';
                     else if(r.lastScore) {
@@ -368,12 +409,25 @@ async function loadDashboard() {
                     // 👆 여기까지 덮어씌우면 됩니다!
                 });
 
-                html += `</div></div>`; // 그룹 끝
+                html += hasBatch ? `</div></div>` : `</div>`; // 배치 상자 끝 (또는 그리드 끝)
+                });
+                if (hasBatch) html += `</div>`; // batch-row 끝
+
+                html += `</div>`; // 그룹 끝
             });
 
             html += `</div></div>`; // 코호트 끝
         });
-        document.getElementById('dash-container').innerHTML = html;
+        const box = document.getElementById('dash-container');
+        box.innerHTML = html;
+        if (focusId) {
+            const el = Array.from(box.querySelectorAll('[data-go-detail]')).find(b => b.dataset.goDetail === focusId);
+            if (el) {
+                el.scrollIntoView({ block: 'center' });
+                el.classList.add('rat-badge-focus');
+                setTimeout(() => el.classList.remove('rat-badge-focus'), 2500);
+            }
+        }
     } catch(e) {
         console.error(e);
         document.getElementById('dash-container').innerHTML = `<p style="color:red">${e.message}</p>`;
@@ -419,6 +473,29 @@ function stepDetailRat(dir) {
     if (dirty && !confirm(`저장하지 않은 변경 ${dirty}건이 있습니다. 저장하지 않고 ${next}(으)로 넘어갈까요?`)) return;
     sel.value = next;
     sel.dispatchEvent(new Event('change'));
+}
+
+// 랫드 상세 → 랫드 명부. 보던 개체 칸으로 스크롤해 준다.
+// 명부가 다른 탭에 이미 열려 있으면 그 탭으로 가고, 아니면 이 탭을 명부로 바꾼다.
+function backToRatList() {
+    const dirty = typeof rdDirtyCount === 'function' ? rdDirtyCount() : 0;
+    if (dirty && !confirm(`저장하지 않은 변경 ${dirty}건이 있습니다. 저장하지 않고 랫드 명부로 갈까요?`)) return;
+    const sel = document.getElementById('dt-rat-sel');
+    const id = sel && sel.value ? sel.value : null;
+    const dashTab = appTabs.find(t => t.view === 'dash');
+    if (dashTab && dashTab.id !== activeTabId) {
+        switchTab(dashTab.id);
+        const view = document.getElementById('view_' + dashTab.id);
+        const el = id && view ? Array.from(view.querySelectorAll('[data-go-detail]')).find(b => b.dataset.goDetail === id) : null;
+        if (el) {
+            el.scrollIntoView({ block: 'center' });
+            el.classList.add('rat-badge-focus');
+            setTimeout(() => el.classList.remove('rat-badge-focus'), 2500);
+        }
+        return;
+    }
+    if (typeof rdDraft !== 'undefined') rdDraft = {};   // 확인을 받았으니 저장 안 한 변경 경고가 다시 뜨지 않게
+    go('dash', id, activeTabId);
 }
 
 function updateRatList(preSelectId = null) {
