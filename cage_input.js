@@ -435,6 +435,7 @@ function ciRenderList() {
             ${ciCages.map(c => {
                 const isDone = ciDoneToday.has(String(c.id));
                 const n = ciOccupants(c.id).length;
+                const gk = cageGroupKey(ciOccupants(c.id), c);   // 배정 뒤에만 표시 (G0 = 전부 같아서 정보가 없다)
                 const st = states[c.id];
                 // 오늘 특이사항 (사료 교체·투약 시작·BP/MR·주말 물). 참고용(ink)은 목록에선 뺀다
                 const todays = cageTodayItems(c, ciOccupants(c.id), ciConfig, ciCageRows[c.id] || [], ciDate || getTodayStr())
@@ -445,7 +446,7 @@ function ciRenderList() {
                     style="padding:10px 6px; border-radius:2px; cursor:pointer; font-size:0.95rem; line-height:1.35;
                            border:${urgent ? '2px' : '1px'} solid ${urgent ? st.color : (isDone ? 'var(--approve)' : 'var(--rule)')};
                            background:${isDone ? 'var(--stock-green-soft)' : 'var(--sheet)'}; color:${isDone ? 'var(--approve)' : 'var(--ink)'};">
-                    <b class="mono">${ciEsc(c.number)}번</b><br>
+                    <b class="mono">${ciEsc(c.number)}번</b>${gk && gk !== 'G0' ? ` <span class="mono" style="font-size:0.78rem; font-weight:700;">${ciEsc(gk)}</span>` : ''}<br>
                     <span style="font-size:0.75rem;">${isDone ? '입력 완료' : n + '마리'}</span>
                     ${st ? `<br><span style="display:inline-block; margin-top:3px;
                                  font-size:0.68rem; font-weight:bold; color:${st.color};">
@@ -528,10 +529,31 @@ function ciPrepPlan() {
     return { items, stock };
 }
 
+// 내일 투약을 시작하는 케이지 (C14: 화요일 결찰 케이지는 월요일 배정 다음 날 시작).
+// 오늘 원액을 만들 때 내일 몫까지 같이 만들지 고를 수 있게 양만 보여 준다. 계산은 내일 날짜 기준 같은 함수.
+function ciPrepTomorrow() {
+    const items = [];
+    const tm = ciShiftDate(ciDate || getTodayStr(), 1);
+    ciCages.forEach(cage => {
+        const st = ciCageDoseState(cage.id);
+        if (!st || st.key !== 'before') return;
+        const occ = ciOccupants(cage.id);
+        const ds = occ.map(r => ciDaysFromStart(r, st.rule)).filter(v => v !== null);
+        if (!ds.length || Math.max(...ds) !== -1) return;
+        const c = prepCoefFor({ rule: st.rule, cfg: ciConfig, occ, rows: ciCageRows[cage.id] || [],
+                                bw: prepCageBW(occ, ciLastFeed[cage.id], ciLatestW), today: tm });
+        items.push(Object.assign({ number: cage.number }, c));
+    });
+    return items;
+}
+
 function ciPrepPreviewCard() {
     const { items, stock } = ciPrepPlan();
     const plan = prepPlans(items, stock, ciConfig && ciConfig.housing);
     if (!plan) return '';
+    const tmItems = ciPrepTomorrow();
+    const both = tmItems.length ? prepPlans(items.concat(tmItems), stock, ciConfig && ciConfig.housing) : null;
+    const bothFor = f => both && both.plans.find(p => p.fill === f);
     const { known, unknown } = plan;
     const rows = items;
     const need = f => { const x = plan.plans.find(p => p.fill === f); return { cc: x.needCc, make: x.makeCc }; };
@@ -542,15 +564,18 @@ function ciPrepPreviewCard() {
         <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; opacity:0.8;">조제 지시 · 사육실 가기 전 · 오늘 만들 원액</div>
         ${list.map(f => {
             const n = need(f);
-            return `<div style="display:flex; align-items:baseline; gap:10px; margin:8px 0; border-bottom:1px solid rgba(250,249,245,0.18); padding-bottom:8px;">
+            return `<div style="display:flex; flex-wrap:wrap; align-items:baseline; column-gap:10px; row-gap:2px; margin:8px 0; border-bottom:1px solid rgba(250,249,245,0.18); padding-bottom:8px;">
                 <span style="font-size:0.9rem; opacity:0.85; min-width:110px;">물 <span class="mono">${f}</span> mL 채우면</span>
                 <b class="mono" style="font-size:1.3rem; color:var(--stock-canary); white-space:nowrap;">가루 ${(n.make * stock / 1000).toFixed(1)} g</b>
                 <span style="font-size:0.85rem; opacity:0.9;">· 총 <span class="mono">${n.make}</span> mL 눈금까지</span>
+                ${bothFor(f) ? `<span style="flex-basis:100%; font-size:0.78rem; opacity:0.8;">내일 시작 케이지 몫까지 같이 만들면 → 가루
+                    <span class="mono">${(bothFor(f).makeCc * stock / 1000).toFixed(1)}</span> g · 총 <span class="mono">${bothFor(f).makeCc}</span> mL</span>` : ''}
             </div>`;
         }).join('')}
         <div style="font-size:0.78rem; opacity:0.9; margin-top:6px;">
             투약 케이지 <span class="mono">${rows.length}</span>개 · 원액 <span class="mono">${stock}</span> mg/mL · 30% 여유 포함
             ${unknown.length ? ` · ${unknown.length}개(${unknown.map(u => ciEsc(u.number) + '번').join(', ')})는 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
+            ${tmItems.length ? `<br>「내일 시작 케이지 몫까지」 = 내일 시작하는 <span class="mono">${tmItems.map(t => ciEsc(t.number) + '번').join(', ')}</span>을 오늘 같이 만들 때 (그 케이지도 같은 양을 채운다고 보고)` : ''}
         </div>
         <div style="font-size:0.73rem; opacity:0.72; margin-top:5px;">
             오늘 물을 얼마나 채울지에 따라 골라서 만드세요. 주말·연휴 앞이면 많이 채웁니다.
@@ -740,16 +765,42 @@ const CI_TODAY_FACE = {
     pink:   'background:var(--stock-pink-soft); border:1px solid var(--stock-pink); color:#7C2A30;',
     ink:    'background:var(--sheet); border:1px solid var(--rule); color:var(--ink-soft);'
 };
+// 군 · 사료 · 물을 원장 3행으로. 군 배정 전 전환일이면(unassigned) 보여 주지 않는다 — G0 기준 사료가 뜨면 틀린 포대를 넣는다.
+function ciRegimenRows(items) {
+    if (items.some(i => i.kind === 'unassigned')) return '';
+    const cage = ciCages.find(c => String(c.id) === ciCurrent);
+    const rg = cageRegimen(cage, ciOccupants(ciCurrent), ciConfig, ciDate || getTodayStr());
+    if (!rg) return '';
+    const row = (label, value, note, face) => `
+        <div style="display:flex; align-items:baseline; gap:10px; padding:7px 8px; border-bottom:1px solid var(--rule); ${face || ''}">
+            <span style="min-width:2.6em; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; opacity:0.8;">${label}</span>
+            <span style="flex:1; font-size:0.95rem; font-weight:700;">${value}${note ? `<div style="font-size:0.75rem; font-weight:600; margin-top:1px;">${note}</div>` : ''}</span>
+        </div>`;
+    const f = rg.food;
+    const foodNote = f.changedToday ? '오늘 교체 — 이 사료로 바꾸고 물까지 통째로 간다'
+                   : f.nextNames ? `<span style="color:#7A5C00;">내일부터 → ${f.nextNames.map(ciEsc).join(' + ')}</span>` : '';
+    const w = rg.water;
+    return `
+    <div style="border-top:2px solid var(--ink); margin-bottom:8px;">
+        ${row('군', `<span class="mono">${ciEsc(rg.gkey)}</span>${rg.gname ? ' · ' + ciEsc(rg.gname) : ''}`, '', 'color:var(--ink);')}
+        ${row('사료', f.names.map(ciEsc).join(' + '), foodNote,
+              f.changedToday ? CI_TODAY_FACE.green : 'color:var(--ink);')}
+        ${row('물', ciEsc(w.text), w.sub ? (w.on ? ciEsc(w.sub) : `<span style="color:#7A5C00;">${ciEsc(w.sub)}</span>`) : '',
+              w.on && w.sub === '오늘 시작' ? CI_TODAY_FACE.green : w.on ? 'color:var(--approve);' : 'color:var(--ink-soft);')}
+    </div>`;
+}
 function ciTodayCard() {
     const items = ciForm._today || [];
-    if (!items.length) return '';
+    const regimen = ciRegimenRows(items);
+    if (!items.length && !regimen) return '';
     const auto = ciForm._autoFlags || [];
     // 사료 교체일에 「물 안 감」이면 투약 시작이 사료와 어긋난다 — 저장 때도 한 번 더 묻는다
     const foodNoWater = items.some(i => i.kind === 'food') && ciForm.noWater;
     return `
     <div class="card" style="padding-top:10px; padding-bottom:10px;">
         <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:6px;">오늘 이 케이지</div>
-        ${items.map(i => `<span style="display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:2px; font-size:0.8rem; font-weight:600; ${CI_TODAY_FACE[i.face] || CI_TODAY_FACE.ink}">${ciEsc(i.text)}</span>`).join('')}
+        ${regimen}
+        ${items.filter(i => !(regimen && (i.kind === 'food' || i.kind === 'soon'))).map(i => `<span style="display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:2px; font-size:0.8rem; font-weight:600; ${CI_TODAY_FACE[i.face] || CI_TODAY_FACE.ink}">${ciEsc(i.text)}</span>`).join('')}
         ${auto.length ? `<div style="font-size:0.77rem; color:var(--ink-soft); margin-top:4px;">
             「${auto.map(ciEsc).join('·')}」 표시를 미리 켜 두었습니다. 실제로 안 했으면 아래 1단계에서 끄세요.</div>` : ''}
         ${foodNoWater ? `<div style="margin-top:6px; padding:6px 9px; border-radius:2px; background:var(--stock-pink-soft); border:1px solid var(--stock-pink); color:#7C2A30; font-size:0.8rem;">

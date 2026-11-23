@@ -972,6 +972,48 @@ function cageTodayItems(cage, occ, cfg, rows, today) {
     return out;
 }
 
+// 지금 이 케이지에 들어가는 것 — 군 · 사료 · 물. 바뀌는 날만 알려 주는 cageTodayItems 와 달리 매일 보여 준다.
+// 전환일(C14 POD 21)부터 군마다 사료 포대·물이 달라져서, 케이지를 열 때마다 "이 케이지가 뭐였더라"를 확인해야 했다 (2026-11-23 사용자).
+// 사료는 라운드에서 바꾸므로 '오늘 넣을 사료' = 오늘 들어가는 규칙. 어제와 다르면 오늘 교체, 내일과 다르면 내일 교체.
+function cageRegimen(cage, occ, cfg, today) {
+    if (!cfg || !occ || !occ.length || !today) return null;
+    const gkey = cageGroupKey(occ, cage);
+    const g = (cfg.groups || []).find(x => x.key === gkey);
+    const rules = (cfg.dosing || []).filter(x => (x.groups || []).includes(gkey) && Number(x.value) > 0);
+    const isSalt = x => /NaCl|염/i.test(x.substance || '');
+    const foodRules = rules.filter(x => x.medium === 'food');
+    const foodOn = day => {
+        const on = foodRules.filter(x => doseRuleOnDate(x, occ, day))
+            .sort((a, b) => (isSalt(b) ? 1 : 0) - (isSalt(a) ? 1 : 0));          // 염도를 앞에
+        const names = on.map(x => isSalt(x) ? `고염 ${x.substance} ${x.value}%` : `${x.substance} ${x.value}%`);
+        if (!on.some(isSalt) && foodRules.some(isSalt)) names.unshift('일반 염도');
+        return names.length ? names : ['일반 사료'];
+    };
+    const diff = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+    const tomorrow = doseShift(today, 1), yesterday = doseShift(today, -1);
+    const fT = foodOn(today), fY = foodOn(yesterday), fN = foodOn(tomorrow);
+    const food = { names: fT, changedToday: fT.join() !== fY.join(), nextNames: fN.join() !== fT.join() ? fN : null };
+
+    const water = { on: false, text: '맨물 — 투약 없음', sub: '' };
+    const wr = rules.filter(x => x.medium === 'water');
+    const won = wr.find(x => doseRuleOnDate(x, occ, today));
+    if (won) {
+        const d = diff(doseRuleWindow(won, occ).start, today);
+        water.on = true;
+        water.text = `${won.substance} · 목표 ${won.value} mg/kg/일`;
+        water.sub = d === 0 ? '오늘 시작' : `D+${d}`;
+    } else if (wr.length) {
+        const next = wr.map(x => doseRuleWindow(x, occ).start).filter(s => s && s > today).sort()[0];
+        const x = wr[0];
+        if (next) {
+            const n = diff(today, next);
+            water.text = '맨물';
+            water.sub = n === 1 ? `${x.substance} 내일부터` : `${x.substance} D-${n}`;
+        } else water.text = '맨물 — 투약 종료';
+    }
+    return { gkey, gname: g ? g.name : '', food, water };
+}
+
 // ============================================================
 //  화면 사이 이동 (사건 기록 · 예외 · 사망 가드 공용)
 // ============================================================
