@@ -627,6 +627,7 @@ function ciLastSavedBanner() {
         <div style="font-size:0.8rem; opacity:0.85;">
             사료 <span class="mono">${s.food}</span> g${s.cc ? ` · 원액 <span class="mono">${s.stock}</span> mg/mL` : ' · 원액 없음'}
         </div>
+        ${s.stamped ? `<div style="font-size:0.8rem; margin-top:4px; color:var(--stock-canary);">개체 날짜 자동 기록 · ${ciEsc(s.stamped)}</div>` : ''}
         <button class="btn-small" onclick="ciLastSaved=null; ciCurrent ? ciRenderForm() : ciRenderList();"
                 style="background:rgba(255,255,255,0.2); color:#fff; margin-top:8px; padding:3px 10px; font-size:0.75rem;">닫기</button>
     </div>`;
@@ -2076,6 +2077,37 @@ function ciBusy(on, msg) {
 
 function ciBackToList() { ciCurrent = null; ciRenderList(); }
 
+// 투약·식이 날짜 자동 기록 (2026-11-23 사용자 요청).
+// 규칙의 시작·끝은 설정이 계산하지만, 개체 문서의 날짜(랫드 상세 일정 · 논문 내보내기 · 노출 표)는
+// 사건 기록·일괄 입력에서 손으로 넣어야 했다 — 전환일에 할 일이 많아 빠뜨리기 쉽다 (11/23 C1403·1404 투약 시작 누락).
+// 실제로 한 날, 비어 있는 칸만 채운다 (이미 적힌 날짜는 손대지 않는다):
+//   원액을 넣었다                                   → 투약(물) 시작 doseStartDate
+//   사료를 갈았고, 고염 규칙이 어제는 없다가 오늘 들어감     → 고염식 시작 naclStartDate (OVX 다음날)
+//   사료를 갈았고, 고염 규칙이 어제까지 들어가다 오늘 빠짐   → 고염식 중단 naclEndDate (C14 G3)
+//   사료를 갈았고, BAPN 규칙이 어제는 없다가 오늘 들어감    → BAPN 시작 bapnStartDate
+//     (free base → fumarate 전환일은 어제도 BAPN이 있었으므로 해당 없음)
+// naclEndDate 는 doseRuleWindow 에서 설정보다 우선하지만, 설정이 '오늘 빠짐'이라 판정한 날을 그대로 적으므로 결과가 같다.
+function ciDateStamps(occ, feed, dateStr, cageId) {
+    const out = {};
+    if (!occ || !occ.length || !dateStr) return out;
+    const put = (k) => occ.forEach(r => { if (!r[k]) (out[r.ratId] = out[r.ratId] || {})[k] = dateStr; });
+    if (Number(feed.doseMg) > 0) put('doseStartDate');
+    const cfg = ciConfig;
+    if (feed.noFood || !cfg) return out;
+    const cage = ciCages.find(x => String(x.id) === String(cageId));
+    const gkey = cageGroupKey(occ, cage);
+    const rules = (cfg.dosing || []).filter(x => x.medium === 'food' && (x.groups || []).includes(gkey) && Number(x.value) > 0);
+    const yday = doseShift(dateStr, -1);
+    const on = (list, day) => list.some(x => doseRuleOnDate(x, occ, day));
+    const salt = rules.filter(x => /NaCl|염/i.test(x.substance || ''));
+    const bapn = rules.filter(x => /BAPN/i.test(x.substance || ''));
+    if (salt.length && !on(salt, yday) && on(salt, dateStr)) put('naclStartDate');
+    if (salt.length && on(salt, yday) && !on(salt, dateStr)) put('naclEndDate');
+    if (bapn.length && !on(bapn, yday) && on(bapn, dateStr)) put('bapnStartDate');
+    return out;
+}
+const CI_STAMP_NAME = { doseStartDate: '투약(물) 시작', naclStartDate: '고염식 시작', naclEndDate: '고염식 중단', bapnStartDate: 'BAPN 시작' };
+
 async function ciSave() {
     if (!ciCurrent) return;
     if (ciSaving) return;              // 이미 저장 중 — 두 번째 누름은 무시한다
@@ -2495,7 +2527,9 @@ async function ciSave() {
         // 점수·사망이 있는 개체의 rats 문서를 한 번에 찾아둔다.
         // (예전엔 개체마다 where 쿼리를 따로 날렸다 — 읽기 낭비에 저장도 그만큼 느렸다)
         const fvOf = r => (ciForm.rats && ciForm.rats[r.ratId]) || null;
-        const needRatDoc = occ.filter(r => { const f = fvOf(r); return f && (f.dead || (f.act + f.fur + f.eye) > 0); })
+        // 살아 있는 개체만 날짜를 찍는다 (오늘 사망 처리하는 개체는 제외)
+        const stamps = ciDateStamps(occ.filter(r => !(fvOf(r) || {}).dead), feed, dateStr, ciCurrent);
+        const needRatDoc = occ.filter(r => { const f = fvOf(r); return f && (f.dead || (f.act + f.fur + f.eye) > 0 || stamps[r.ratId]); })
                               .map(r => r.ratId);
         const ratRefs = {};
         for (let i = 0; i < needRatDoc.length; i += 10) {    // 'in' 조건은 한 번에 10개까지
@@ -2540,8 +2574,10 @@ async function ciSave() {
                 deadRats.push(r);
                 if (ratRefs[r.ratId])
                     batch.update(ratRefs[r.ratId], { status: '사망', deathDate: dateStr, deathFoundAt: now });
-            } else if (total > 0 && ratRefs[r.ratId]) {
-                batch.update(ratRefs[r.ratId], { lastScore: total });
+            } else if (ratRefs[r.ratId]) {
+                const upd = Object.assign({}, stamps[r.ratId] || {});
+                if (total > 0) upd.lastScore = total;
+                if (Object.keys(upd).length) batch.update(ratRefs[r.ratId], upd);
             }
         }
         if (swapTo) batch.set(db.collection('cages').doc(String(ciCurrent)), { bottleTare: swapTo }, { merge: true });
@@ -2555,6 +2591,15 @@ async function ciSave() {
         //  체중 칸이 비었고 그대로 저장하면 투약 지시량이 0으로 덮어써졌다)
         Object.assign(ciTodayMeas, pendingMeas);
         Object.assign(ciTodayLogs, pendingLogs);
+        // 찍은 날짜를 화면의 개체에도 반영 (같은 날 재저장 때 다시 찍지 않도록) · 완료 배너에 한 줄로 알린다
+        const stampKinds = new Set();
+        Object.entries(stamps).forEach(([id, upd]) => {
+            if (!ratRefs[id]) return;
+            const rat = ciRats.find(x => x.ratId === id);
+            if (rat) Object.assign(rat, upd);
+            Object.keys(upd).forEach(k => stampKinds.add(k));
+        });
+        const stampText = [...stampKinds].map(k => `${CI_STAMP_NAME[k] || k} ${dateStr.slice(5).replace('-', '/')}`).join(' · ');
         if (swapTo || restoreTare) {
             const cg = ciCages.find(x => String(x.id) === ciCurrent);
             if (cg) cg.bottleTare = swapTo || restoreTare;
@@ -2590,7 +2635,8 @@ async function ciSave() {
         ciLastSaved = {
             number: savedCage ? savedCage.number : ciCurrent,
             water: feed.waterGiven, food: feed.foodGiven,
-            cc: feed.doseCc || 0, stock: feed.stockConc || null
+            cc: feed.doseCc || 0, stock: feed.stockConc || null,
+            stamped: stampText
         };
 
         const idx = ciCages.findIndex(x => String(x.id) === ciCurrent);

@@ -378,11 +378,21 @@ async function evSave() {
         const docByRat = {};
         snap.forEach(d => { docByRat[d.data().ratId] = d; });
         const batch = db.batch();
-        let n = 0;
+        let n = 0, bapnAlso = 0;
+        // 결찰을 적으면 비어 있는 BAPN 시작도 같이 (설정의 BAPN 사료 규칙이 결찰 기준일 때 결찰 + startOffset, 2026-11-23 — batch_entry.js 와 같음)
+        const bapnRule = ((evCfg && evCfg.dosing) || []).filter(x => x.medium === 'food' && /BAPN/i.test(x.substance || '')
+                && (x.startAnchor || 'ligation') === 'ligation' && Number(x.value) > 0)
+            .sort((a, b) => (Number(a.startOffset) || 0) - (Number(b.startOffset) || 0))[0];
         for (const r of targets) {
             const doc = docByRat[r.ratId];
             if (!doc) continue;
-            if (evType === 'mr') {
+            if (evType === 'ligation') {
+                const upd = { surgeryDate: date };
+                if (bapnRule && !doc.data().bapnStartDate && !r.isNonInduction) {
+                    upd.bapnStartDate = doseShift(date, Number(bapnRule.startOffset) || 0); bapnAlso++;
+                }
+                batch.update(doc.ref, upd);
+            } else if (evType === 'mr') {
                 const arr = (doc.data().mrDates || []).slice();
                 if (arr.some(m => m.timepoint === mrTp)) { skipped.push(`${r.ratId} (${mrTp} 이미 있음)`); continue; }
                 arr.push({ timepoint: mrTp, date, infarctSize: mrSize, infarctLoc: mrLoc });
@@ -414,6 +424,7 @@ async function evSave() {
         clearRatsCache();
         if (typeof invalidateDashboardDom === 'function') invalidateDashboardDom();
         let msg = `${n}마리에 ${t.label} 기록 완료`;
+        if (bapnAlso) msg += `\n(BAPN 시작일이 비어 있던 ${bapnAlso}마리는 BAPN 시작도 같이 기록)`;
         if (skipped.length) msg += `\n\n건너뜀 ${skipped.length}건:\n` + skipped.slice(0, 10).join('\n');
         alert(msg);
         await evLoad(evCohort);

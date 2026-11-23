@@ -12,6 +12,8 @@ let bePicked = new Set();
 // 배치(반입 차수) 거르기. 전체 선택이 다른 배치까지 결찰일을 써버리던 것을 막는다 (2026-10-26 점검)
 let beBatch = '';
 let beBatchSize = 12;
+// 결찰을 적으면 BAPN 시작도 같이 적는다 (설정의 BAPN 사료 규칙이 결찰 기준일 때, 결찰 + startOffset 일). null = 해당 없음 (2026-11-23)
+let beBapnOffset = null;
 
 // 처치 종류별 색은 새 세계(강조=스탬프 레드 하나)에서 제거 — 선택 상태는 잉크 문법으로 말한다
 const BE_TYPES = {
@@ -71,7 +73,11 @@ async function beLoad(cohort) {
     try {
         const cf = typeof getCohortConfig === 'function' ? await getCohortConfig(cohort) : null;
         beBatchSize = Number(cf && cf.housing && cf.housing.batchSize) || 12;
-    } catch (e) { beBatchSize = 12; }
+        const br = ((cf && cf.dosing) || []).filter(x => x.medium === 'food' && /BAPN/i.test(x.substance || '')
+                && (x.startAnchor || 'ligation') === 'ligation' && Number(x.value) > 0)
+            .sort((a, b) => (Number(a.startOffset) || 0) - (Number(b.startOffset) || 0))[0];
+        beBapnOffset = br ? (Number(br.startOffset) || 0) : null;
+    } catch (e) { beBatchSize = 12; beBapnOffset = null; }
 
     const rats = (await getRatsWithCache()).filter(r => String(r.cohort) === String(cohort));
     rats.sort((a, b) => String(a.ratId).localeCompare(String(b.ratId)));
@@ -319,7 +325,7 @@ async function beSave() {
         snap.forEach(d => { docByRat[d.data().ratId] = d; });
 
         const batch = db.batch();
-        let n = 0;
+        let n = 0, bapnAlso = 0;
 
         for (const r of targets) {
             const doc = docByRat[r.ratId];
@@ -344,7 +350,12 @@ async function beSave() {
                 }
                 batch.update(doc.ref, upd);
             } else {
-                batch.update(doc.ref, { [t.field]: date });
+                const upd = { [t.field]: date };
+                // 결찰 → BAPN 시작이 비어 있으면 같이 (이미 적힌 BAPN 시작일은 그대로 둔다)
+                if (beType === 'ligation' && beBapnOffset !== null && !doc.data().bapnStartDate && !r.isNonInduction) {
+                    upd.bapnStartDate = doseShift(date, beBapnOffset); bapnAlso++;
+                }
+                batch.update(doc.ref, upd);
             }
             n++;
         }
@@ -367,6 +378,7 @@ async function beSave() {
         await beLoad(beCohort);
 
         let msg = `${n}마리에 ${t.label} 기록 완료`;
+        if (bapnAlso) msg += `\n(BAPN 시작일이 비어 있던 ${bapnAlso}마리는 BAPN 시작도 같이 기록)`;
         if (skipped.length) msg += `\n\n건너뜀 ${skipped.length}건:\n` + skipped.slice(0, 10).join('\n');
         alert(msg);
     } catch (e) {
