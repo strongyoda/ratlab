@@ -268,8 +268,34 @@ async function loadDashboard(focusId = null) {
             const mrChecks = cData.mrChecks || {};
             const config = cData.mrConfig || ['D0','D2','W1','W4','W8','W12','W20'];
 
+            // 배치 메모 (코호트 14~): cohortNotes/{c}.memo_B{n}. 배치는 군을 가로지르므로(배정 뒤 B1이 G1·G2·G3로 흩어짐)
+            // 군 상자마다 반복하지 않고 코호트 머리에 한 번만 적는다. 적힌 배치는 한 줄씩, 빈 배치는 칩으로 모아 둔다.
+            const cBSize = batchSizeOf[c] || 12;
+            const cBatches = [...new Set(Object.values(grp[c].groups).flat()
+                .map(r => getBatchNo(r, cBSize)).filter(Boolean))].sort((a, b) => a - b);
+            const batchMemoOf = b => String(cData[`memo_B${b}`] || '').trim();
+            const bmItem = (b, filled) => {
+                const m = batchMemoOf(b);
+                return `<div class="batch-memo${filled ? '' : ' is-empty'}">
+                    <button type="button" class="batch-memo-tag mono" onclick="toggleBatchMemo('${c}',${b})"
+                        aria-label="B${b} 배치 메모 ${filled ? '고치기' : '적기'}">B${b}${filled ? '' : ' +'}</button>
+                    ${filled ? `<span id="bmemo-txt-${c}-${b}" class="batch-memo-text">${chEsc(m)}</span>` : `<span id="bmemo-txt-${c}-${b}" style="display:none;"></span>`}
+                    <span id="bmemo-edit-${c}-${b}" style="display:none; align-items:center;">
+                        <input type="text" id="bmemo-inp-${c}-${b}" class="co-memo-input batch-memo-input" aria-label="B${b} 배치 메모" value="${chEsc(m)}"
+                            onkeydown="if(event.key==='Enter'){event.preventDefault();saveBatchMemo('${c}',${b});}">
+                        <button class="btn-small btn-blue" style="padding:2px 8px; margin-left:5px;" onclick="saveBatchMemo('${c}',${b})">OK</button>
+                    </span>
+                </div>`;
+            };
+            const bmFilled = cBatches.filter(b => batchMemoOf(b));
+            const bmEmpty = cBatches.filter(b => !batchMemoOf(b));
+            const batchMemoHtml = cBatches.length ? `<div class="batch-memos">
+                ${bmFilled.map(b => bmItem(b, true)).join('')}
+                ${bmEmpty.length ? `<div class="batch-memo-empties"><span class="batch-memos-label">배치 메모</span>${bmEmpty.map(b => bmItem(b, false)).join('')}</div>` : ''}
+            </div>` : '';
+
             // 코호트 전체 메모
-            const memoHtml = `<div class="co-memo-box"><i class="material-icons edit-icon" onclick="toggleCoMemo('${c}')">edit</i><span id="memo-txt-${c}" class="memo-text">${chEsc(currentMemo || '')}</span><div id="memo-edit-area-${c}" style="display:none;"><input type="text" id="memo-inp-${c}" class="co-memo-input" aria-label="코호트 ${c} 메모" value="${chEsc(currentMemo)}"><button class="btn-small btn-blue" style="padding:2px 8px; margin-left:5px;" onclick="saveCoMemo('${c}')">OK</button></div></div>`;
+            const memoHtml =`<div class="co-memo-box"><i class="material-icons edit-icon" onclick="toggleCoMemo('${c}')">edit</i><span id="memo-txt-${c}" class="memo-text">${chEsc(currentMemo || '')}</span><div id="memo-edit-area-${c}" style="display:none;"><input type="text" id="memo-inp-${c}" class="co-memo-input" aria-label="코호트 ${c} 메모" value="${chEsc(currentMemo)}"><button class="btn-small btn-blue" style="padding:2px 8px; margin-left:5px;" onclick="saveCoMemo('${c}')">OK</button></div></div>`;
 
             // MR 체크 영역
             let mrHtml = `<div class="mr-check-group" style="margin-left:0; margin-top:5px;"><span style="font-weight:bold; color:var(--navy); margin-right:4px;">MR:</span>`;
@@ -306,6 +332,7 @@ async function loadDashboard(focusId = null) {
                         ${podTag}
                     </div>
                     <div style="width:100%;">${mrHtml}</div>
+                    ${batchMemoHtml}
                 </div>
                 ${configPanel}
                 <div style="display:flex; flex-direction:column; gap:12px; margin-top:15px;">`;
@@ -355,7 +382,8 @@ async function loadDashboard(focusId = null) {
                 if (hasBatch) {
                     const alive = ch.rats.filter(r => r.status !== '사망').length;
                     html += `<div class="batch-box">
-                        <div class="batch-box-head"><span class="mono">${ch.b ? 'B' + ch.b : '배치 없음'}</span><span class="batch-box-count">${alive}/${ch.rats.length}</span></div>
+                        <div class="batch-box-head"><span class="mono">${ch.b ? 'B' + ch.b : '배치 없음'}${ch.b && batchMemoOf(ch.b)
+                            ? ` <span class="batch-box-memo" title="${chEsc(batchMemoOf(ch.b))}">메모</span>` : ''}</span><span class="batch-box-count">${alive}/${ch.rats.length}</span></div>
                         <div class="rat-grid batch-grid">`;
                 } else {
                     html += `<div class="rat-grid">`;

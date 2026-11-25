@@ -131,6 +131,20 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--i
     font-size: 0.78rem; font-weight: 800; color: var(--ink); border-bottom: 1px dashed var(--rule); padding-bottom: 3px; margin-bottom: 6px; }
 .batch-box-count { font-family: var(--font-mono); font-weight: 600; color: var(--ink-soft); font-size: 0.72rem; }
 .rat-grid.batch-grid { grid-template-columns: repeat(6, 40px); gap: 6px; }
+.batch-box-memo { font-family: var(--font-body, inherit); font-weight: 600; font-size: 0.68rem; color: var(--ink-soft);
+    border: 1px solid var(--rule); border-radius: 2px; padding: 0 3px; margin-left: 4px; cursor: help; }
+
+/* 배치 메모 — 코호트 머리, 적힌 배치는 한 줄씩 · 빈 배치는 칩 한 줄 */
+.batch-memos { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--rule); }
+.batch-memo { display: flex; align-items: baseline; gap: 8px; font-size: 0.85rem; color: var(--ink); }
+.batch-memo-empties { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.batch-memo-empties .batch-memo { display: inline-flex; }
+.batch-memos-label { font-size: 0.78rem; color: var(--ink-soft); margin-right: 2px; }
+.batch-memo-tag { flex: none; font-size: 0.78rem; font-weight: 800; color: var(--ink); background: var(--paper);
+    border: 1px solid var(--rule); border-radius: 2px; padding: 1px 6px; cursor: pointer; min-height: 24px; }
+.batch-memo.is-empty .batch-memo-tag { font-weight: 600; color: var(--ink-soft); }
+.batch-memo-text { line-height: 1.4; }
+.batch-memo-input { width: min(420px, 60vw); }
 
 /* 랫드 상세 → 명부로 돌아왔을 때 보던 개체 표시 */
 .rat-badge-focus { outline: 3px solid var(--ink-blue); outline-offset: 2px; }

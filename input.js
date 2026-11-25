@@ -360,6 +360,30 @@ window.saveGrpMemo = async function(c, g) {
 }
 
 // ==========================================
+// 배치 메모 (코호트 14~, cohortNotes/{c}.memo_B{n}) — 랫드 명부 코호트 머리
+// 저장 후 명부를 다시 그린다: 빈 칩 ↔ 적힌 줄, 배치 상자의 「메모」 표시가 같이 바뀌어야 해서
+// ==========================================
+window.toggleBatchMemo = function(c, b) {
+    const txt = document.getElementById(`bmemo-txt-${c}-${b}`);
+    const area = document.getElementById(`bmemo-edit-${c}-${b}`);
+    if (!area) return;
+    const open = area.style.display === 'none';
+    area.style.display = open ? 'inline-flex' : 'none';
+    if (txt && txt.textContent) txt.style.display = open ? 'none' : 'inline';
+    if (open) { const inp = document.getElementById(`bmemo-inp-${c}-${b}`); if (inp) inp.focus(); }
+}
+
+window.saveBatchMemo = async function(c, b) {
+    const inp = document.getElementById(`bmemo-inp-${c}-${b}`);
+    if (!inp) return;
+    const val = inp.value.trim();
+    try {
+        await db.collection("cohortNotes").doc(String(c)).set({ [`memo_B${b}`]: val }, { merge: true });
+        if (typeof loadDashboard === 'function') await loadDashboard();
+    } catch (e) { console.error(e); alert("배치 메모 저장 실패"); }
+}
+
+// ==========================================
 // 랫드 그룹(G) 변경 및 연관 데이터 ID 마이그레이션 함수
 // ==========================================
 window.changeRatGroup = async function(docId, oldRatId, newGroupNum) {
