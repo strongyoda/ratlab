@@ -1218,7 +1218,7 @@ function ciTareOf(cageId) {
 function ciFillTareOf() {
     if (ciForm.noWater) return ciTareOf(ciCurrent);       // 같은 통을 다시 건다
     if (Number(ciForm.newTare) > 0) return Number(ciForm.newTare);   // 2단계에서 잰 새 통
-    if (ciForm.bottleSize === CI_BOTTLE_BIG) return ciBigTareDefault();
+    if (ciForm.bottleSize === CI_BOTTLE_BIG) return ciBigFallbackTare();
     // 지난번 1000 통이었으면 ciTareOf 는 그 통 무게를 돌려준다. 오늘 거는 700 통은 자리에 등록된 통이다.
     if (ciIsBig(ciBaseline(ciCurrent))) return ciStdTareOf(ciCurrent);
     return ciTareOf(ciCurrent);
@@ -1232,6 +1232,13 @@ function ciFillTareOf() {
 const CI_BOTTLE_STD = 700;
 const CI_BOTTLE_BIG = 1000;
 function ciIsBig(row) { return !!row && Number(row.bottleSize) === CI_BOTTLE_BIG; }
+// 1000 통을 걸면서 빈 무게를 비워 둔 경우. 통이 모자란 날은 쓰던 통을 비워 다시 채운다(2026-11-30 사용자) —
+// 지난번에도 1000 통이었으면 그 통의 실측 무게를, 아니면 코호트 기본값을 쓴다. 700 통이 자리에 등록된 무게
+// (= 지난번에 건 통)로 되돌아가는 것과 같은 규칙이다. 다른 1000 통으로 바꿨으면 2단계에 그 통 무게를 넣어야 한다.
+function ciBigFallbackTare() {
+    const last = ciBaseline(ciCurrent);
+    return (ciIsBig(last) && Number(last.fillBottleTare) > 0) ? Number(last.fillBottleTare) : ciBigTareDefault();
+}
 function ciBigTareDefault() {
     return Number((ciConfig && ciConfig.housing && ciConfig.housing.bigBottleTare) || 0);
 }
@@ -1286,7 +1293,7 @@ function ciBottleSizeRow(lastBig) {
                     ? 'background:var(--ink); color:var(--paper);'
                     : 'background:var(--paper); color:var(--ink); outline:1px solid var(--rule);'}">${label}</button>`;
     // 비어 있을 때 대신 쓰는 값: 700 = 이 자리에 등록된 통(= 지난번 새 통), 1000 = 코호트 설정
-    const fallback = big ? ciBigTareDefault() : ciStdTareOf(ciCurrent);
+    const fallback = big ? ciBigFallbackTare() : ciStdTareOf(ciCurrent);
     return `
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <span style="font-size:0.85rem; color:var(--ink-soft); width:52px;">새 통</span>
@@ -1303,7 +1310,9 @@ function ciBottleSizeRow(lastBig) {
         </div>
         <div id="ci-newtare-warn" style="font-size:0.76rem; color:var(--stamp); margin:0 0 10px 62px;" ${Number(ciForm.newTare) > 0 ? 'hidden' : ''}>
             ${fallback > 0
-                ? `새로 거는 통을 비운 채 저울에 올려 넣으세요. 비우면 등록된 <span class="mono">${fallback}</span> g으로 뺍니다.`
+                ? `새로 거는 통을 비운 채 저울에 올려 넣으세요. ` + ((big ? lastBig : !lastBig)
+                    ? `쓰던 통을 비워 다시 채웠으면 비워 둬도 됩니다 — 그 통 무게 <span class="mono">${fallback}</span> g으로 뺍니다.`
+                    : `비우면 ${big ? '코호트 기본값' : '등록된'} <span class="mono">${fallback}</span> g으로 뺍니다.`)
                 : `${big ? '1000 통' : '이 자리'} 빈 무게가 등록돼 있지 않습니다 — 넣어야 채운 양이 계산됩니다.`}
         </div>
         <div style="font-size:0.75rem; color:var(--ink-soft); margin:-6px 0 10px 62px;">
