@@ -302,10 +302,15 @@ const CI_PC_JUMP = 2;        // 최근 평일 최대의 몇 배부터 의심하�
 // 이번 구간의 마리당 물 섭취가 의심스러우면 이유를 돌려준다. 정상이면 null.
 function ciWaterPcSuspect(c) {
     if (!c || c.tooShort || typeof c.waterPc !== 'number' || !(c.waterPc > 0)) return null;
-    const base = ciRecentPc[ciCurrent] || null;
+    // 고염식 중단 직후 7일(전환 주)은 끊기 전 평일 중앙값과 비교한다. 끊은 뒤 최대(첫날 29 mL 같은 바닥값)와 비교하면
+    // 정상 반등(29 → 60)에도 「2배 초과」가 떠서, 그걸 보고 「이상」을 누르면 그 값이 빠져 농도가 진하게 유지됐다 (2026-11-30 검토)
+    const dw = ciDietWin[ciCurrent] || null;
+    const base = (dw && dw.preMedian) ? Math.max(dw.preMedian, ciRecentPc[ciCurrent] || 0) : (ciRecentPc[ciCurrent] || null);
     if (base) {
         if (c.waterPc > base * CI_PC_JUMP)
-            return { pc: c.waterPc, why: `최근 이 케이지 평일 최대(${base.toFixed(0)} mL)의 ${(c.waterPc / base).toFixed(1)}배입니다` };
+            return { pc: c.waterPc, why: (dw && dw.preMedian)
+                ? `고염식을 끊기 전 이 케이지 평일 중앙값(${base.toFixed(0)} mL)의 ${(c.waterPc / base).toFixed(1)}배입니다`
+                : `최근 이 케이지 평일 최대(${base.toFixed(0)} mL)의 ${(c.waterPc / base).toFixed(1)}배입니다` };
         return null;
     }
     if (c.waterPc > CI_PC_ABS_MAX)
@@ -1963,14 +1968,14 @@ function ciUpdateDose() {
 
     // 예상 섭취량은 평일 구간에서만 가져온다. 주말이 낀 구간은 마리당 값이 달라
     // 그대로 쓰면 다음 회차 농도가 어긋난다 (계획서 9항).
-    // 월요일 라운드가 바로 이 경우다 — 방금 잰 금→월 구간 대신 최근 평일 평균을 쓴다.
+    // 월요일 라운드가 바로 이 경우다 — 방금 잰 금→월 구간 대신 최근 평일 최대를 쓴다.
     // 이상·처치일로 표시한 구간은 방금 쟀더라도 쓰지 않는다.
     // 표시는 저장 뒤 '다음' 회차부터 걸러졌기 때문에, 정작 오늘 넣을 원액이
     // 그 못 쓸 값으로 계산되고 있었다. (누수면 섭취량이 부풀어 약이 적게 들어간다)
     const flagged = (ciForm.flags || []).length > 0;
 
     // 구간이 24시간 배수에서 크게 벗어나면 이번 값은 밤낮 비중에 치우쳐 있다.
-    // 그런 날만 최근 평일 평균으로 넘긴다. 평소에는 최신 값을 그대로 쓴다.
+    // 그런 날만 최근 평일 최대로 넘긴다. 평소에는 최신 값을 그대로 쓴다.
     const spanOff = c && !c.tooShort ? ciOffFrom24(c.hours) : 0;
     const spanOdd = spanOff > CI_SPAN_TOL_H;
 
@@ -1987,7 +1992,8 @@ function ciUpdateDose() {
                   : (ciForm.flags || []).includes('처치일') ? 'MR이 껴서'
                   : (ciForm.flags || []).includes('이상')   ? '이상이 있어서'
                   : spanOdd ? `구간이 24h에서 ${spanOff.toFixed(1)}h 벗어나서` : null;
-        pcSource = why ? `최근 평일 평균 (이번 구간은 ${why} 제외)` : '최근 평일 평균';
+        // 값은 평균이 아니라 최근 평일 '최대'다 (global.js recentWaterPc) — 화면 문구가 평균이라 해서 판단을 헷갈리게 했다 (2026-11-30 검토)
+        pcSource = why ? `최근 평일 최대 (이번 구간은 ${why} 제외)` : '최근 평일 최대';
     } else if (ciRecentPcAny[ciCurrent]) {
         // 평일 기록이 아직 하나도 없으면 투약을 막는 것보다 주말 값이라도 쓰는 편이 낫다
         expectedPc = ciRecentPcAny[ciCurrent];
