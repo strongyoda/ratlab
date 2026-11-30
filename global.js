@@ -583,6 +583,8 @@ function doseGainFor(rows, rule, opts) {
         // 빼두면 주 2회꼴(금→월)로 부족분이 통째로 사라져 이득이 실제보다 빨리 풀린다.
         // (2026-09-21 사용자 결정)
         if ((r.flags || []).length) return;
+        // 고염식 중단 전환 주에 끝난 구간은 장부에 넣지 않는다 (doseDietWindow 주석). skip = { after, through }
+        if (o.skip && r.dateStr > o.skip.after && r.dateStr <= o.skip.through) return;
         const kgd = rowKgDays(r);
         if (!(cAtStart > 0) || !(r.waterConsumed > 0) || !(kgd > 0) || !(r.animalDays > 0)) return;
         const days = r.animalDays / (r.ratCount || 1);
@@ -664,10 +666,11 @@ function prepCoefFor(ctx) {
     // 고염식을 끊은 케이지는 끊은 뒤 구간만 기준으로 (doseBaseRows). 부족분 장부는 그대로 rows.
     const base = doseBaseRows(rows, cfg, occ, today);
     let pc = recentWaterPc(base.rows, winOpt) ?? recentWaterPc(base.rows, Object.assign({ includeWeekend: true }, winOpt));
-    // 끊은 다음 날 아침: 라운드에서 잴 첫 구간(끊은 뒤)은 아직 모르고, 옛 기준(고염식)으로 추정하면 원액이 모자란다.
-    // 원액 미리보기만 고염식 전 수준(옛 기준의 1/4, 파일럿 고염식 전 17~24 vs 고염식 75~90 mL)으로 넉넉히 잡는다 — 남는 쪽으로만 틀린다.
-    const dietGuess = base.weak && base.since && today > base.since && pc > 0;
-    if (dietGuess) pc = pc / 4;
+    // 고염식 중단 전환 주(끊은 다음 날부터 7일)는 케이지별 입력과 같은 기준 — 끊은 뒤 최대와 하한(끊기 전 중앙값 ½) 중 큰 것.
+    // (예전엔 끊은 다음 날 원액 미리보기만 옛 기준의 1/4로 잡았다. 실제 조제도 같은 기준이 되었으니 맞춘다)
+    const dw = doseDietWindow(rows, cfg, occ, today);
+    const dietGuess = !!(dw && dw.pc);
+    if (dietGuess) pc = dw.pc;
 
     const rampDays = Number(rule.rampDays) || 0;
     const surgs = occ.map(r => doseDateOf(r.surgeryDate));
@@ -677,9 +680,11 @@ function prepCoefFor(ctx) {
     const handlingToday = surgs.some(s => s && ['mr', 'bp'].some(kind => (tps[kind] || []).some(tp => {
         const d = doseTpDays(tp); return d !== null && doseShift(s, d) === today; })));
     const hold = rampActive ? '결찰 직후 램프 구간 — 보정 유예'
+               : dw ? '고염식 중단 직후 7일 — 보정 유예'
                : handlingToday ? '오늘 BP/MR 예정 — 반동 구간 대비 유예' : null;
     const gi = doseGainFor(rows, rule, { windowDays: Number(h.doseWindowDays) || 14,
-                                         ledgerDays: Number(h.doseLedgerDays) || 0, today, hold });
+                                         ledgerDays: Number(h.doseLedgerDays) || 0, today, hold,
+                                         skip: doseDietSkip(cfg, occ, today) });
 
     const ceilDose = Number(rule.ceilingDose) || 0;
     const sinces = surgs.filter(Boolean).map(s => doseShift(s, rampDays));
@@ -881,6 +886,48 @@ function doseBaseRows(rows, cfg, occ, today) {
     const post = doseRowsAfterDiet(rows, since);
     const usable = post.some(r => !(r.flags || []).length && typeof r.waterPerCapita === 'number' && r.waterPerCapita > 0);
     return usable ? { rows: post, since, weak: false } : { rows: rows || [], since, weak: true };
+}
+
+// ── 고염식 중단 직후 7일 (전환 주) ── 2026-11-30
+// B1 G3(4번, 11/24 중단)에서 생긴 일: 끊은 다음 날 물이 마리당 106 → 29 mL로 떨어졌고, 끊은 뒤 기록이 그 하루뿐이라
+// 그 값으로 1.50 mg/mL를 탔다. 그 뒤 46 → 60 mL로 다시 늘어 312 · 417 mg/kg/일이 들어갔다(목표 200).
+// 게다가 끊은 날 고염식 기준으로 탄 통(0.28 mg/mL)이 첫 구간에 38만 넣은 걸 장부가 '부족'으로 잡아 금요일에 ×1.37을 얹었다.
+// 파일럿 13.5 G1은 끊은 뒤 28~37로 평평했다 — 전환 직후 섭취는 케이지마다 평평할 수도, 다시 오를 수도 있다.
+// 그래서 끊은 다음 날부터 7일 동안은:
+//  · 예상 섭취량 = 끊은 뒤 잰 값의 최대(주말 · BP · MR 구간도 넣는다 — 많이 마신 값은 농도를 낮추는 쪽이라 안전)와
+//    하한(끊기 전 10일 평일 중앙값의 ½) 중 큰 것. 하한 때문에 첫날 줄어든 값 하나로 진하게 타지 않는다.
+//    B1 4번에 적용했으면 1.50 대신 0.77 mg/mL → 161 · 216. 파일럿처럼 ⅓로 평평하면 목표의 절반쯤 들어간다(덜 들어가는 쪽).
+//  · 부족분 보정은 걸지 않는다(이득 1) — 이 주의 과 · 부족은 전환이 만든 것이다.
+//  · 이 주에 끝난 구간은 부족분 장부에서도 뺀다(doseGainFor skip) — 8일째에 전환 주 부족분을 몰아 갚는 튐을 막는다.
+//    대가: 전환 주에 덜(더) 들어간 만큼은 메워지지 않는다. 실제 도달량은 장부와 따로 정확히 기록된다(metDoseIntervals).
+// 끊은 날 당일 채움은 예전대로(끊은 뒤 기록이 없어 고염식 기준 = 농도 낮은 쪽, doseBaseRows weak).
+const DOSE_DIET_SWITCH_DAYS = 7;
+// 부족분 장부에서 뺄 전환 주 (끊은 날 다음 ~ +7일). 끊은 적이 없으면 null
+function doseDietSkip(cfg, occ, today) {
+    const since = doseDietResetDate(cfg, occ, today);
+    return since ? { after: since, through: doseShift(since, DOSE_DIET_SWITCH_DAYS) } : null;
+}
+const DOSE_DIET_FLOOR_FRAC = 0.5;
+function doseDietWindow(rows, cfg, occ, today) {
+    const since = doseDietResetDate(cfg, occ, today);
+    if (!since || !(today > since)) return null;
+    const until = doseShift(since, DOSE_DIET_SWITCH_DAYS);
+    if (today > until) return null;
+    const t0 = new Date(since + 'T00:00:00').getTime();
+    const pre = (rows || []).filter(r => r.dateStr && r.dateStr <= since
+            && (t0 - new Date(r.dateStr + 'T00:00:00').getTime()) / 864e5 <= 10
+            && !(r.flags || []).length && typeof r.waterPerCapita === 'number' && r.waterPerCapita > 0
+            && !rowSpansWeekend(r))
+        .map(r => r.waterPerCapita).sort((a, b) => a - b);
+    const med = pre.length ? (pre.length % 2 ? pre[(pre.length - 1) / 2] : (pre[pre.length / 2 - 1] + pre[pre.length / 2]) / 2) : null;
+    const floor = med ? med * DOSE_DIET_FLOOR_FRAC : null;
+    const post = (rows || []).filter(r => r.dateStr && r.dateStr > since && r.dateStr < today
+            && !(r.flags || []).includes('이상') && typeof r.waterPerCapita === 'number' && r.waterPerCapita > 0)
+        .map(r => r.waterPerCapita);
+    const postMax = post.length ? Math.max(...post) : null;
+    const pc = Math.max(postMax || 0, floor || 0) || null;
+    const day = Math.round((new Date(today + 'T00:00:00') - t0) / 864e5);
+    return { since, until, day, preMedian: med, floor, postMax, pc };
 }
 
 function cageTodayItems(cage, occ, cfg, rows, today) {

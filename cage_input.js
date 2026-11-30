@@ -21,6 +21,7 @@ let ciPrevFeed = {};     // cageId -> 오늘 이전의 마지막 기록 (오늘 
 let ciRecentPc = {};     // cageId -> 최근 마리당 섭취량(mL/day). 주말 낀 구간은 뺀 값
 let ciRecentPcAny = {};  // 위와 같되 주말 구간도 포함. 평일 기록이 아예 없을 때만 쓴다
 let ciCageRows = {};     // cageId -> 최근 기록(신→구). 직접 입력할 때 근거를 보여주려고 남긴다
+let ciDietWin = {};      // cageId -> doseDietWindow 결과 — 고염식 중단 직후 7일(전환 주)이면 그 기준, 아니면 null
 let ciDietBase = {};     // cageId -> doseBaseRows 결과 { rows, since, weak } — 고염식을 끊은 케이지의 기준 구간
 let ciWeighDates = {};   // cageId -> Set('YYYY-MM-DD'). 체중을 잰 날 = 그날 케이지를 열었다는 뜻
 let ciTodayMeas = {};    // ratId -> 오늘 저장된 체중 (다시 열었을 때 되살리기 위함)
@@ -315,7 +316,7 @@ function ciWaterPcSuspect(c) {
 const ciRowSpansWeekend = rowSpansWeekend;
 
 async function ciLoadHistory() {
-    ciLastFeed = {}; ciPrevFeed = {}; ciRecentPc = {}; ciRecentPcAny = {}; ciWeighDates = {}; ciCageRows = {}; ciDietBase = {};
+    ciLastFeed = {}; ciPrevFeed = {}; ciRecentPc = {}; ciRecentPcAny = {}; ciWeighDates = {}; ciCageRows = {}; ciDietBase = {}; ciDietWin = {};
     ciTodayMeas = {}; ciTodayLogs = {}; ciPrevW = {}; ciLaterFeed = {};
     const todayStr = ciDate || getTodayStr();
 
@@ -399,6 +400,7 @@ async function ciLoadHistory() {
         // 작업일 당일 기록(다시 여는 경우)은 빼야 재저장 때 첫 저장과 같은 기준으로 계산된다 — 자기 자신과 비교하지 않게
         const base = doseBaseRows(rows.filter(r => r.dateStr !== todayStr), ciConfig, ciOccupants(cage.id), todayStr);
         ciDietBase[cage.id] = base;
+        ciDietWin[cage.id] = doseDietWindow(rows.filter(r => r.dateStr !== todayStr), ciConfig, ciOccupants(cage.id), todayStr);
         const weekday = recentWaterPc(base.rows, winOpt);
         const any = recentWaterPc(base.rows, Object.assign({ includeWeekend: true }, winOpt));
         if (weekday !== null) ciRecentPc[cage.id] = weekday;
@@ -2034,9 +2036,22 @@ function ciUpdateDose() {
     // (파일럿에서 이번 구간 마리당 1.5 mL 가 그대로 쓰여 원액 194 cc 가 나온 적이 있다)
     // 단, 고염식을 끊은 다음 날 처음 재는 구간(전환 뒤 첫 구간)은 하한을 옛 고염식 기준값으로 걸지 않는다 —
     // 끊어서 줄어든 게 정상인데 옛 값(마리당 80)으로 하한을 걸면 하루 더 1/3만 들어간다.
+    // 고염식 중단 직후 7일(전환 주)은 따로 (global.js doseDietWindow): 끊은 뒤 잰 값의 최대 — 방금 잰 이번 구간도,
+    // 주말 · BP · MR 구간도 넣는다(많이 마신 값은 농도를 낮추는 쪽) — 와 하한(끊기 전 평일 중앙값의 ½) 중 큰 것.
+    const dietWin = ciDietWin[ciCurrent] || null;
+    if (dietWin && !(Number(ciForm.manualPc) > 0)) {
+        const nowPc = (c && !c.tooShort && c.waterPc > 0 && !(ciForm.flags || []).includes('이상')) ? c.waterPc : 0;
+        const postMax = Math.max(dietWin.postMax || 0, nowPc);
+        const pick = Math.max(postMax, dietWin.floor || 0);
+        if (pick > 0) {
+            expectedPc = pick;
+            pcSource = `고염식 중단 ${dietWin.day}일째 — 끊은 뒤 최대 ${postMax > 0 ? postMax.toFixed(1) : '없음'}` +
+                (dietWin.floor ? ` · 하한 ${dietWin.floor.toFixed(1)}(끊기 전 중앙값 ${dietWin.preMedian.toFixed(1)}의 ½)` : '') + ' 중 큰 값';
+        }
+    }
     const dietNow = ciDietBase[ciCurrent] || {};
-    const firstPost = dietNow.weak && dietNow.since && (ciDate || getTodayStr()) > dietNow.since && pcSource === '이번 구간';
-    const floorPc = firstPost ? 0 : (ciRecentPc[ciCurrent] || 0);
+    const firstPost = !dietWin && dietNow.weak && dietNow.since && (ciDate || getTodayStr()) > dietNow.since && pcSource === '이번 구간';
+    const floorPc = (firstPost || dietWin) ? 0 : (ciRecentPc[ciCurrent] || 0);
     if (firstPost) pcSource = '이번 구간 (고염식 중단 뒤 첫 구간)';
     if (!(Number(ciForm.manualPc) > 0) && floorPc > expectedPc) {
         expectedPc = floorPc;
@@ -2060,7 +2075,7 @@ function ciUpdateDose() {
                     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); });
     const ceilSince = sinceDates.length === alive.length ? sinceDates.sort().pop() : null;
     const dietBase = ciDietBase[ciCurrent] || { since: null, weak: false };
-    if (dietBase.since && !(Number(ciForm.manualPc) > 0) && !firstPost) pcSource += dietBase.weak
+    if (dietBase.since && !(Number(ciForm.manualPc) > 0) && !firstPost && !dietWin) pcSource += dietBase.weak
         ? ' · 고염식 중단 당일 — 끊은 뒤 구간이 아직 없어 고염식 시절 기록 기준(농도 낮은 쪽)'
         : ` · 고염식 중단(${dietBase.since}) 뒤 구간만`;
     // 작업일 당일 행(다시 저장하는 경우)은 뺀다 — 첫 저장 때는 없던 행이라, 넣으면 재저장 지시량이 달라진다
@@ -2112,13 +2127,14 @@ function ciUpdateDose() {
     const handlingToday = (ciForm.flags || []).some(f => ['BP일', '처치일', '수술일'].includes(f));
     const ranDry = ciForm.waterRemaining !== '' && Number(ciForm.waterRemaining) < 30;
     const hold = rampActive    ? '결찰 직후 램프 구간 — 보정 유예'
+               : dietWin       ? '고염식 중단 직후 7일 — 보정 유예'
                : handlingToday ? 'BP·처치·수술일 채움 — 반동 구간 대비 유예'
                : ranDry        ? '도착 시 물통 바닥 — 반동 구간 대비 유예' : null;
     const housingCfg = (ciConfig && ciConfig.housing) || {};
     const gi = doseGainFor(histRows, rule, {
         windowDays: Number(housingCfg.doseWindowDays) || 14,
         ledgerDays: Number(housingCfg.doseLedgerDays) || 0,
-        today: todayStr, hold });
+        today: todayStr, hold, skip: doseDietSkip(ciConfig, occ, todayStr) });
     const targetValue = Number(rule.value) * gi.gain;
 
     // 물통 안 총 부피 = 물 + 넣을 원액. 약도 그 안에 녹아 있으므로 농도는 총 부피 기준이다.
