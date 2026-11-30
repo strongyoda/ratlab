@@ -654,7 +654,9 @@ function dbWatchCard(list) {
 // 이 값이 어느 시각부터 어느 시각까지의 기록인지 그대로 보여준다.
 // 마리당 값은 '시간당 속도 × 24' 라, 구간이 어디를 담았는지 모르면 해석할 수 없다.
 function dbSpan(row) {
-    const t = row.at && row.at.toDate ? row.at.toDate() : null;
+    // 물 구간 끝 — MR일 기록은 내려가기 전에 잰 시각(waterAt)이다 (global.js feedWaterEndMs)
+    const tm = feedWaterEndMs(row);
+    const t = tm ? new Date(tm) : null;
     if (!t || !(row.intervalHours > 0)) return '';
     const s = new Date(t.getTime() - row.intervalHours * 3600000);
     const f = d => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;

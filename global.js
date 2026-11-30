@@ -476,11 +476,31 @@ function spansWeekend(startMs, endMs) {
     return false;
 }
 
+// 급여 기록의 물 구간 끝 시각(ms). 보통은 저장 시각(at)이다.
+// MR일 기록(2026-11-30~)은 물을 MR실에 내려가기 전에 재므로 그 시각이 waterAt 에 따로 있다 —
+// 그 기록의 intervalHours · animalDays · kgDays · waterPerCapita 는 물 구간(… → waterAt) 기준이고,
+// 사료는 저장 시각까지라 foodIntervalHours · foodAnimalDays · foodKgDays 에 따로 있다 (feedFoodSpan).
+// 다음 구간은 여전히 at(새 통을 건 때)에서 시작한다.
+function feedWaterEndMs(row) {
+    if (row && row.waterAt && row.waterAt.toMillis) return row.waterAt.toMillis();
+    return (row && row.at && row.at.toMillis) ? row.at.toMillis() : null;
+}
+// 사료 구간의 마리·일 · kg·일 · 시간. 따로 없으면 물과 같은 구간이다.
+function feedFoodSpan(row) {
+    const own = Number(row.foodAnimalDays) > 0;
+    const animalDays = own ? Number(row.foodAnimalDays) : Number(row.animalDays);
+    let kgDays;
+    if (Number(row.foodKgDays) > 0) kgDays = Number(row.foodKgDays);
+    else if (own) kgDays = Number(row.sumBW) > 0 ? (Number(row.sumBW) / 1000) * animalDays / (Number(row.ratCount) || 1) : 0;
+    else kgDays = rowKgDays(row);
+    return { animalDays, kgDays, hours: Number(row.foodIntervalHours) || Number(row.intervalHours) || null };
+}
+
 // 저장된 기록의 구간이 주말에 걸쳤는지. 구간 길이를 함께 저장해두므로 소급해서도 판정된다.
 function rowSpansWeekend(row) {
     const h = Number(row.intervalHours);
-    if (!(h > 0) || !row.at || !row.at.toDate) return false;
-    const end = row.at.toDate().getTime();
+    const end = feedWaterEndMs(row);
+    if (!(h > 0) || !end) return false;
     return spansWeekend(end - h * 3600000, end);
 }
 
@@ -760,7 +780,7 @@ function metDoseIntervals(rows) {
         const days = r.animalDays / (r.ratCount || 1);
         const kgd = rowKgDays(r);
         if (!(c0 > 0) || typeof r.waterConsumed !== 'number' || !(kgd > 0) || !(days > 0)) return;
-        const end = r.at?.toMillis?.() || new Date(r.dateStr + 'T12:00:00').getTime();
+        const end = feedWaterEndMs(r) || new Date(r.dateStr + 'T12:00:00').getTime();
         const start = end - (Number(r.intervalHours) || days * 24) * 3600000;
         out.push({ dateStr: r.dateStr, start, end, days, row: r,
                    dose: c0 * r.waterConsumed / kgd,
@@ -825,7 +845,7 @@ function foodRuleMgPerG(rule) {
 function feedRowMidDate(row) {
     const end = row.at?.toMillis?.() || (row.dateStr ? new Date(row.dateStr + 'T12:00:00').getTime() : null);
     if (!end) return null;
-    const h = Number(row.intervalHours) || 24;
+    const h = feedFoodSpan(row).hours || 24;       // 사료 구간 (MR일은 물보다 길다)
     const d = new Date(end - h * 1800000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }

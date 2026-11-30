@@ -99,9 +99,10 @@ async function coRenderExposure(boxId, rats, sfx) {
         const foodDoseOf = (row, pctRule) => {
             if (!pctRule || typeof row.foodPerCapita !== 'number' || !(row.foodPerCapita > 0)) return null;
             if ((row.flags || []).some(f => MET_DOSE_DROP.includes(f))) return null;
-            const kgd = rowKgDays(row);   // 재실 가중 kg·일 (global.js) — 옛 기록은 총체중 × 마리당 일수
-            if (!(kgd > 0) || !(row.animalDays > 0)) return null;
-            return row.foodPerCapita * row.animalDays * foodRuleMgPerG(pctRule) / kgd;   // 염은 free base 환산
+            // 사료 구간의 재실 가중 kg·일 (global.js feedFoodSpan — MR일 기록은 물 구간과 다르다)
+            const fs = feedFoodSpan(row);
+            if (!(fs.kgDays > 0) || !(fs.animalDays > 0)) return null;
+            return row.foodPerCapita * fs.animalDays * foodRuleMgPerG(pctRule) / fs.kgDays;   // 염은 free base 환산
         };
         const cageFood = {};   // cageKey -> { bapn:[{pod,dose,days,end}], nacl:[...] }
         Object.values(cages).forEach(cg => {
@@ -115,8 +116,9 @@ async function coRenderExposure(boxId, rats, sfx) {
                 const st = Math.min(...starts);      // 사료는 케이지 공용 — 한 마리라도 시작하면 케이지 전체가 먹는다
                 cg.rows.forEach(row => {
                     const end = row.at?.toMillis?.() || ceMs(row.dateStr) + 43200000;
-                    const days = row.animalDays / (row.ratCount || 1);
-                    const start = end - (Number(row.intervalHours) || days * 24) * 3600000;
+                    const fsp = feedFoodSpan(row);   // 사료 구간 (MR일 기록은 물 구간보다 길다)
+                    const days = fsp.animalDays / (row.ratCount || 1);
+                    const start = end - (fsp.hours || days * 24) * 3600000;
                     if (start < st) return;
                     // 기간이 나뉜 규칙은 그 구간 가운데 날에 들어가 있던 것 (global.js doseRuleOnDate)
                     const timed = rules.length > 1 || rules.some(d => d.endAnchor && d.endAnchor !== 'end');

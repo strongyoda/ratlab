@@ -9,7 +9,7 @@ let deCageId = null;
 
 // 손으로 켜고 끌 수 있는 플래그 (케이지별 입력의 체크박스와 같은 목록).
 // 재실변동·사망발생은 저장 시 자동 판정된 기록이라 여기서는 건드리지 않고 보존한다.
-const DE_FLAGS = ['이상', '처치일', '수술일', 'BP일'];
+const DE_FLAGS = ['이상', '처치일', 'MR일', '수술일', 'BP일'];
 
 // ---------- 공통 ----------
 async function deFillCohortSel(selId, onchange) {
@@ -263,8 +263,11 @@ async function deRecomputeRow(row, prev, keepHandlings) {
     const payload = {};
     const rowAt = row.at && row.at.toMillis ? row.at.toMillis() : null;
     const prevAt = prev && prev.at && prev.at.toMillis ? prev.at.toMillis() : null;
+    // MR일 기록은 물을 내려가기 전에 잰 시각(waterAt)에서 끊고, 사료는 저장 시각까지 센다 (global.js feedWaterEndMs)
+    const mrRow = !!(row.waterAt && row.waterAt.toMillis);
+    const wAt = mrRow ? row.waterAt.toMillis() : rowAt;
 
-    let hours = (rowAt && prevAt) ? (rowAt - prevAt) / 3600000
+    let hours = (wAt && prevAt) ? (wAt - prevAt) / 3600000
               : (typeof row.intervalHours === 'number' ? row.intervalHours : null);
 
     if (hours !== null && hours > 0) {
@@ -281,23 +284,32 @@ async function deRecomputeRow(row, prev, keepHandlings) {
         // 구간이 바뀌면(행 삭제로 앞뒤가 이어짐) kg·일과 재실변동도 다시 — 안 하면 구간은 두 배인데
         // kgDays는 옛 값이라 도달량 mg/kg이 두 배로 나왔다 (2026-10-26 점검). undefined = 건드리지 않음
         let kgDays, hChanged = null;
-        if (rowAt && prevAt) {
+        let foodAnimalDays = null, foodKgDays;     // MR일 기록의 사료 구간
+        if (wAt && rowAt && prevAt) {
             const hs = await db.collection('ratHousing').where('cageId', '==', String(row.cageId)).get();
-            let animalHours = 0;
-            const ovs = [];
-            hs.forEach(d => {
-                const h = d.data();
-                const from = h.from && h.from.toMillis ? h.from.toMillis() : 0;
-                const to = h.to && h.to.toMillis ? h.to.toMillis() : rowAt;
-                const ov = Math.min(rowAt, to) - Math.max(prevAt, from);
-                if (ov > 0) { animalHours += ov / 3600000; ovs.push({ ratId: h.ratId, ms: ov, from, to }); }
-            });
-            animalDays = animalHours / 24;
+            const spanOf = end => {
+                let animalHours = 0;
+                const ovs = [];
+                hs.forEach(d => {
+                    const h = d.data();
+                    const from = h.from && h.from.toMillis ? h.from.toMillis() : 0;
+                    const to = h.to && h.to.toMillis ? h.to.toMillis() : end;
+                    const ov = Math.min(end, to) - Math.max(prevAt, from);
+                    if (ov > 0) { animalHours += ov / 3600000; ovs.push({ ratId: h.ratId, ms: ov, from, to }); }
+                });
+                return { animalDays: animalHours / 24, ovs };
+            };
+            // 케이지별 입력과 같은 규칙: 양 끝 30분 안쪽의 들고 남은 변동으로 안 친다
+            const EDGE = 30 * 60000;
+            const moved = (ovs, end) => ovs.some(o => o.ms > EDGE && (o.from > prevAt + EDGE || o.to < end - EDGE));
+            const sw = spanOf(wAt);
+            animalDays = sw.animalDays;
+            const sf = mrRow ? spanOf(rowAt) : null;
+            if (sf) foodAnimalDays = sf.animalDays;
             if (!keepHandlings) {
-                kgDays = await deKgDays(ovs, row.dateStr);
-                // 케이지별 입력과 같은 규칙: 양 끝 30분 안쪽의 들고 남은 변동으로 안 친다
-                const EDGE = 30 * 60000;
-                hChanged = ovs.some(o => o.ms > EDGE && (o.from > prevAt + EDGE || o.to < rowAt - EDGE));
+                kgDays = await deKgDays(sw.ovs, row.dateStr);
+                if (sf) foodKgDays = await deKgDays(sf.ovs, row.dateStr);
+                hChanged = moved(sw.ovs, wAt) || (sf ? moved(sf.ovs, rowAt) : false);
             }
         } else if (!keepHandlings) {
             kgDays = null;   // 구간 시각을 몰라 다시 못 잼 — 낡은 값을 남기느니 비운다 (rowKgDays가 sumBW로 대신 계산)
@@ -318,10 +330,16 @@ async function deRecomputeRow(row, prev, keepHandlings) {
             payload.waterConsumed = Number(wc.toFixed(1));
             payload.waterPerCapita = (animalDays > 0) ? Number((wc / animalDays).toFixed(1)) : null;
         }
+        if (mrRow && rowAt && prevAt) {
+            payload.foodIntervalHours = Number(((rowAt - prevAt) / 3600000).toFixed(2));
+            if (foodAnimalDays !== null) payload.foodAnimalDays = Number(foodAnimalDays.toFixed(3));
+            if (foodKgDays !== undefined) payload.foodKgDays = foodKgDays === null ? null : Number(foodKgDays.toFixed(3));
+        }
         if (typeof prev.foodGiven === 'number' && typeof row.foodRemaining === 'number') {
             const fc = prev.foodGiven - row.foodRemaining;
+            const fDays = mrRow ? (foodAnimalDays ?? row.foodAnimalDays) : animalDays;
             payload.foodConsumed = Number(fc.toFixed(1));
-            payload.foodPerCapita = (animalDays > 0) ? Number((fc / animalDays).toFixed(1)) : null;
+            payload.foodPerCapita = (fDays > 0) ? Number((fc / fDays).toFixed(1)) : null;
         }
     }
 

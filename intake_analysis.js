@@ -139,7 +139,10 @@ function iaMetDose(r) {
 // 케이지 총 체중으로 나누므로 개체 배분 가정이 없다.
 function iaFoodDose(row, mgPerG) {
     if (typeof row.foodPerCapita !== 'number' || !row.ratCount) return null;
-    const totalFood = row.foodPerCapita * row.animalDays;      // 구간 전체 사료 섭취(g)
+    // 사료 구간 (MR일 기록은 물 구간과 다르다 — global.js feedFoodSpan)
+    const fs = feedFoodSpan(row);
+    const totalFood = row.foodPerCapita * fs.animalDays;      // 구간 전체 사료 섭취(g)
+    if (Number(row.foodAnimalDays) > 0) return fs.kgDays > 0 ? (totalFood * mgPerG) / fs.kgDays : null;
     if (Number(row.kgDays) > 0) return (totalFood * mgPerG) / Number(row.kgDays);   // 재실 가중 kg·일 (2026-10-07~)
     const days = row.animalDays / row.ratCount;
     const bw = iaCageBW(row);

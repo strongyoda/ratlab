@@ -78,7 +78,8 @@ function ciOnChange(e) {
 //    한 칸만 둔다(지금 입력 중인 케이지). 저장에 성공하거나 「버리기」를 누르면 지운다. 다른 기기와는 공유되지 않는다.
 const CI_DRAFT_KEY = 'rlm-ci-draft';
 const CI_DRAFT_FIELDS = ['waterScale', 'waterRemaining', 'foodRemaining', 'fillScale', 'waterGiven', 'foodGiven', 'bottleCount',
-                         'noWater', 'noFood', 'newTare', 'bottleSize', 'handlings', 'manualPc', 'note', 'flags', '_fillManual'];
+                         'noWater', 'noFood', 'newTare', 'bottleSize', 'handlings', 'manualPc', 'note', 'flags', '_fillManual',
+                         'waterTime'];
 let ciDraftTimer = null;
 function ciMarkDirty() {
     if (!ciCurrent || !ciForm || !ciForm.rats) return;
@@ -673,6 +674,7 @@ function ciOpen(cageId) {
         foodGiven: h.foodFill ?? 250,
         bottleCount: last ? (last.bottleCount ?? h.bottleCount ?? 1) : (h.bottleCount ?? 1),
         note: '', flags: [], noWater: false, noFood: false, waterScale: '',
+        waterTime: '',              // MR일: 내려가기 전에 물통을 잰 시각 (HH:MM). 비면 MR 전 측정 없음
         fillScale: '',              // 물 채운 통 무게(원액 넣기 전). 여기서 부피를 구한다
         handlings: '',              // 비우면 체중 잰 날 기준으로 자동
         manualPc: '',               // 쓸 만한 섭취 기록이 없을 때 손으로 넣는 예상 섭취량
@@ -728,7 +730,11 @@ function ciRestoreToday(row) {
     ciForm.note           = row.note || '';
     ciForm.handlings      = row.handlings ? String(row.handlings) : '';
     ciForm.manualPc       = row.manualPerCapita ? String(row.manualPerCapita) : '';
-    ciForm.flags          = (row.flags || []).filter(f => ['이상', '처치일', '수술일', 'BP일'].includes(f));
+    // 「MR일」 = MR 전 물을 재 두고 저장한 처치일. 폼에서는 처치일(MR 촬영) 체크로 되살린다
+    ciForm.flags          = (row.flags || []).map(f => f === 'MR일' ? '처치일' : f)
+                                             .filter(f => ['이상', '처치일', '수술일', 'BP일'].includes(f));
+    ciForm.waterTime      = (row.waterAt && row.waterAt.toDate)
+        ? row.waterAt.toDate().toTimeString().slice(0, 5) : '';
 
     // 새 통 빈 무게: 지금 방식은 newBottleTare 에 남는다. 예전 1000 통 기록은 fillBottleTare 에만 있다.
     if (!ciForm.noWater) {
@@ -807,6 +813,54 @@ function ciTodayCard() {
         ${foodNoWater ? `<div style="margin-top:6px; padding:6px 9px; border-radius:2px; background:var(--stock-pink-soft); border:1px solid var(--stock-pink); color:#7C2A30; font-size:0.8rem;">
             <b>사료를 바꾸는 날은 물도 같이 갈아야 합니다.</b> 투약 시작이 사료 시작과 같은 날이어야 하는 규칙입니다 — 「물 안 감」을 끄세요.</div>` : ''}
     </div>`;
+}
+
+// MR일 1단계 (2026-11-30 사용자). MR은 늘 월요일이라 금→월 사흘치가 이 구간에 걸린다.
+// MR실을 오간 물통은 흔들리고 흘러 그때 잰 잔량은 쓸 수 없지만, 내려가기 전에 재 두면 금→월 아침 구간은 멀쩡하다.
+// 그래서 물은 '내려가기 전 무게 + 그 시각'까지, 사료는 지금 잰 잔량으로 구간을 따로 잡는다 (ciComputeIntake).
+// 둘 다 비우면 예전처럼 이 구간은 계산에서 빠진다.
+function ciMrBlock(tare, tareIsOwn, lastBig) {
+    const lab = 'width:52px; font-size:0.9rem; color:var(--ink-soft);';
+    const unit = 'font-size:0.85rem; color:var(--ink-soft); width:52px;';
+    const water = tare > 0 ? `
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
+            <span style="${lab}">물</span>
+            <input type="number" inputmode="decimal" id="ci-ws" value="${ciEsc(ciForm.waterScale)}"
+                   oninput="ciSetScale(this.value)" placeholder="내려가기 전 물통째" aria-label="MR 내려가기 전 물통째 무게 (그램)"
+                   style="flex:1; height:44px; font-size:1.05rem;">
+            <span style="${unit}">g 통째</span>
+        </div>
+        <div style="font-size:0.8rem; color:${tareIsOwn ? 'var(--ink-soft)' : 'var(--stamp)'}; margin:0 0 8px 62px;">
+            ${lastBig ? '<b>1000 통</b> ' : ''}빈 통 <span class="mono">${tare}</span> g 제외 → 물 <b id="ci-ws-out" class="mono">${ciForm.waterRemaining === '' ? '-' : ciForm.waterRemaining} g</b>
+            ${tareIsOwn ? '' : '<br>이 자리의 물통 무게가 등록되지 않아 <b>코호트 기본값</b>을 씁니다.'}
+        </div>` : `
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+            <span style="${lab}">물</span>
+            <input type="number" inputmode="decimal" id="ci-wr" value="${ciEsc(ciForm.waterRemaining)}"
+                   oninput="ciSet('waterRemaining', this.value)" placeholder="내려가기 전 잔량" aria-label="MR 내려가기 전 물 잔량 (그램)"
+                   style="flex:1; height:44px; font-size:1.05rem;">
+            <span style="${unit}">g 잔량</span>
+        </div>`;
+    return `
+        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:8px;">
+            물은 <b>MR실에 내려가기 전에 잰 값과 그 시각</b>, 사료는 <b>지금 잰 잔량</b>을 넣습니다.
+            안 쟀으면 비워 두세요 — 이 구간만 계산에서 빠집니다.
+        </div>
+        ${water}
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+            <span style="${lab}">잰 시각</span>
+            <input type="time" id="ci-wt" value="${ciEsc(ciForm.waterTime)}"
+                   oninput="ciSet('waterTime', this.value)" aria-label="MR 내려가기 전 물통을 잰 시각"
+                   style="flex:1; height:44px; font-size:1.05rem;">
+            <span style="${unit}">물</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+            <span style="${lab}">사료</span>
+            <input type="number" inputmode="decimal" id="ci-fr" value="${ciEsc(ciForm.foodRemaining)}"
+                   oninput="ciSet('foodRemaining', this.value)" placeholder="지금 잔량" aria-label="사료 잔량, 지금 잰 값 (그램)"
+                   style="flex:1; height:44px; font-size:1.05rem;">
+            <span style="${unit}">g 잔량</span>
+        </div>`;
 }
 
 function ciRenderForm() {
@@ -912,8 +966,8 @@ function ciRenderForm() {
                        onchange="ciToggleProcedure(this.checked)" style="width:auto;">
                 <b>MR 촬영</b>
                 <div style="font-size:0.77rem; color:var(--ink-soft); margin:3px 0 0 22px;">
-                    물통을 우리 방식대로 다루지 않아 로스를 알 수 없습니다.
-                    <b>잔량은 재지 않고</b> 채울 양만 넣으면 됩니다.
+                    MR실을 오간 물통은 흘려서 잔량을 쓸 수 없습니다.
+                    <b>내려가기 전에 물통을 재 뒀으면</b> 그 무게와 시각을, 사료는 지금 잰 잔량을 넣습니다.
                 </div>
             </label>
         </div>
@@ -923,11 +977,7 @@ function ciRenderForm() {
             이 케이지의 <b>첫 기록</b>입니다. 뺄 지난 채움이 없어 잔량은 재지 않습니다.
             아래 <b>2단계 새 통 빈 무게</b> · <b>3단계 체중</b> · <b>4단계 채운 무게</b>만 넣으세요.
             <br>새 통에 물을 채워 저울에 올린 값은 <b>4단계</b>에 넣습니다.
-        </div>` : proc ? `
-        <div style="padding:9px 11px; background:var(--paper); border:1px dashed var(--rule); border-radius:2px; font-size:0.82rem; color:var(--ink-soft);">
-            이 구간은 계산에서 제외되므로 잔량을 재지 않습니다. 아래 <b>2단계 새 통</b> · <b>3단계 체중</b> ·
-            <b>4단계 채운 무게</b>만 입력하세요. 체중은 투약량 계산에 필요하니 빠짐없이 넣습니다.
-        </div>` : `
+        </div>` : proc ? ciMrBlock(tare, tareIsOwn, lastBig) : `
         ${tare > 0 ? `
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
             <span style="width:52px; font-size:0.9rem; color:var(--ink-soft);">물</span>
@@ -1390,6 +1440,7 @@ function ciToggleProcedure(on) {
         ciForm.waterScale = ''; ciForm.handlings = '';
         ciForm.noWater = false;      // 안 채우면 다음 구간의 기준이 사라진다
     }
+    ciForm.waterTime = '';
     ciRenderForm();
 }
 
@@ -1413,6 +1464,29 @@ function ciCountHandlings(cageId, prevDateStr) {
     return n;
 }
 
+// MR일에 물통을 잰 시각 → ms. { ms } · { err } · null(시각 안 넣음).
+// 작업일의 그 시각으로 읽는다. 지난 기록보다 이르거나 지금보다 늦으면 입력 실수다.
+function ciMrWaterTime() {
+    const t = String(ciForm.waterTime || '');
+    if (!/^\d{1,2}:\d{2}$/.test(t)) return null;
+    const [hh, mm] = t.split(':').map(Number);
+    const d = parseDateLocal(ciDate || getTodayStr());
+    d.setHours(hh, mm, 0, 0);
+    const ms = d.getTime();
+    const last = ciBaseline(ciCurrent);
+    if (ms > ciWorkMs() + 60000) return { err: `잰 시각 ${t}이 지금보다 늦습니다` };
+    if (last && last.at && ms <= last.at.toDate().getTime())
+        return { err: `잰 시각 ${t}이 지난 기록(${last.at.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })})보다 이릅니다` };
+    return { ms };
+}
+// MR일에 물을 넣었는데 시각이 없거나 틀렸으면 그 사유. 문제 없으면 null.
+function ciMrTimeIssue() {
+    if (!(ciForm.flags || []).includes('처치일') || ciForm.waterRemaining === '') return null;
+    const tw = ciMrWaterTime();
+    if (!tw) return '물통을 잰 시각을 넣어야 섭취량이 계산됩니다';
+    return tw.err || null;
+}
+
 function ciComputeIntake() {
     const last = ciBaseline(ciCurrent);
     if (!last) return null;
@@ -1421,7 +1495,18 @@ function ciComputeIntake() {
     const fr = Number(ciForm.foodRemaining);
     if (ciForm.waterRemaining === '' || isNaN(wr)) return null;
 
-    const hours = (ciWorkMs() - last.at.toDate().getTime()) / 3600000;
+    // 구간: 지난번 채운 때(t0) → 지금(tNow).
+    // MR일은 물만 '내려가기 전에 잰 시각'(tW)에서 끊는다. 그 뒤로 물통은 MR실을 오가며 흘려 셀 수 없고,
+    // 지금 새 통을 걸므로 다음 구간은 지금부터다. 사료는 지금까지 그대로 센다 (ciMrBlock).
+    const t0 = last.at.toDate().getTime();
+    const tNow = ciWorkMs();
+    let tW = tNow, mr = false;
+    if ((ciForm.flags || []).includes('처치일')) {
+        const tw = ciMrWaterTime();
+        if (!tw || tw.err) return null;     // 사유는 ciMrTimeIssue 가 화면·저장에서 알린다
+        tW = tw.ms; mr = true;
+    }
+    const hours = (tW - t0) / 3600000;
     // 같은 케이지를 방금 또 저장한 경우(수정 등) 몇 분을 한 구간으로 계산하면
     // 마리당 값이 터무니없이 커진다. 너무 짧은 구간은 계산하지 않는다.
     if (hours < 4) return { tooShort: true, hours };
@@ -1435,6 +1520,7 @@ function ciComputeIntake() {
     // 실제로는 금요일에 꽂고 월요일에 뽑는 게 전부라 1회다.
     // 그래서 '체중을 잰 날'을 센다 — 체중이 있다는 건 케이지를 열었다는 뜻이고,
     // 주말·공휴일은 잰 기록이 없어 저절로 빠진다.
+    // (MR일에 내려가기 전 물통을 뗀 것이 '이 방문 1회'다)
     const autoHandlings = ciCountHandlings(ciCurrent, last.dateStr);
     const handlings = (ciForm.handlings === '' || ciForm.handlings === undefined)
         ? autoHandlings : Math.max(1, Number(ciForm.handlings) || 1);
@@ -1447,8 +1533,6 @@ function ciComputeIntake() {
 
     // animal-days: 구간과 각 개체의 재실 기간이 겹친 시간을 모두 더한다.
     // (구간 도중에 죽거나 옮겨가도 그만큼만 세어짐)
-    const t0 = last.at.toDate().getTime();
-    const t1 = ciWorkMs();
     // 구간 양 끝에서 이 정도 안쪽으로 들고 난 것은 '구간 중 변동'으로 치지 않는다.
     // 사망은 급여 기록과 같은 저장 버튼에서 처리되는데 재실 기록이 몇 초 늦게 닫힌다.
     // 그걸 변동으로 보면 사망 다음 구간이 통째로 '재실변동'으로 빠졌다
@@ -1457,30 +1541,38 @@ function ciComputeIntake() {
     // kg·일: 개체별 체중 × 그 개체의 재실 시간. 오늘 잰 체중이 있으면 그것, 없으면(오늘 죽었거나 안 잼) 최근 체중.
     // 한 마리라도 체중을 모르면 kgDays 를 남기지 않는다 — 계산식이 옛 방식(총체중)으로 되돌아간다.
     const wOf = id => { const f = ciForm.rats && ciForm.rats[id]; const w = Number(f && f.weight); return w > 0 ? w : (Number(ciLatestW[id]) || 0); };
-    let animalHours = 0, kgHours = 0, kgKnown = true, changed = false;
-    ciAllHousing.forEach(h => {
-        if (String(h.cageId) !== String(ciCurrent)) return;
-        const from = h.from && h.from.toMillis ? h.from.toMillis() : 0;
-        const to = h.to && h.to.toMillis ? h.to.toMillis() : t1;
-        const ov = Math.min(t1, to) - Math.max(t0, from);
-        if (ov > EDGE_MS) {
-            animalHours += ov / 3600000;
-            const w = wOf(h.ratId); if (w > 0) kgHours += ov / 3600000 * w / 1000; else kgKnown = false;
-            if (from > t0 + EDGE_MS || to < t1 - EDGE_MS) changed = true;   // 구간 중간에 들어오거나 나감
-        }
-    });
+    const occupancy = t1 => {
+        let animalHours = 0, kgHours = 0, kgKnown = true, changed = false;
+        ciAllHousing.forEach(h => {
+            if (String(h.cageId) !== String(ciCurrent)) return;
+            const from = h.from && h.from.toMillis ? h.from.toMillis() : 0;
+            const to = h.to && h.to.toMillis ? h.to.toMillis() : t1;
+            const ov = Math.min(t1, to) - Math.max(t0, from);
+            if (ov > EDGE_MS) {
+                animalHours += ov / 3600000;
+                const w = wOf(h.ratId); if (w > 0) kgHours += ov / 3600000 * w / 1000; else kgKnown = false;
+                if (from > t0 + EDGE_MS || to < t1 - EDGE_MS) changed = true;   // 구간 중간에 들어오거나 나감
+            }
+        });
+        return { animalDays: animalHours / 24, kgDays: kgKnown && kgHours > 0 ? kgHours / 24 : null, changed };
+    };
+    const occW = occupancy(tW);
+    const occF = mr ? occupancy(tNow) : occW;      // 사료 구간 (MR일만 물과 다르다)
     const days = hours / 24;
-    const animalDays = animalHours / 24;
+    const animalDays = occW.animalDays;
     const n = ciOccupants(ciCurrent).length;
 
     return {
         hours, days, loss, evapLoss, handLoss, handlings, autoHandlings,
         evapPerHour, lossPerHandling, bigBottle: lc.big, bigUnset: lc.unset,
-        water, food, n, animalDays, housingChanged: changed,
-        kgDays: kgKnown && kgHours > 0 ? kgHours / 24 : null,
-        spansWeekend: ciSpansWeekend(t0, t1),
+        water, food, n, animalDays, housingChanged: occW.changed || occF.changed,
+        kgDays: occW.kgDays,
+        spansWeekend: ciSpansWeekend(t0, tW),
         waterPc: animalDays > 0 ? water / animalDays : null,
-        foodPc: (food !== null && animalDays > 0) ? food / animalDays : null,
+        foodPc: (food !== null && occF.animalDays > 0) ? food / occF.animalDays : null,
+        // MR일: 물 구간 끝(waterAt)과 사료 구간. 평소엔 mr=false 이고 물·사료 구간이 같다.
+        mr, waterEndMs: tW,
+        foodHours: (tNow - t0) / 3600000, foodAnimalDays: occF.animalDays, foodKgDays: occF.kgDays,
         lossKnown: (evapPerHour > 0 || lossPerHandling > 0)
     };
 }
@@ -1489,8 +1581,19 @@ function ciUpdateCalc() {
     const box = document.getElementById('ci-consume');
     if (!box) return;
     const c = ciComputeIntake();
+    const mrIssue = ciMrTimeIssue();
+    const proc = (ciForm.flags || []).includes('처치일');
 
-    if (c && c.tooShort) {
+    if (mrIssue) {
+        box.innerHTML = `<div style="padding:8px 10px; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; font-size:0.82rem; color:#6B571C;">
+            <b>${ciEsc(mrIssue)}.</b> 물은 MR실에 내려가기 전에 잰 값이라, 그때 시각까지만 구간으로 셉니다.
+        </div>`;
+    } else if (!c && proc && ciLastFeed[ciCurrent]) {
+        box.innerHTML = `<div style="padding:8px 10px; background:var(--paper); border:1px dashed var(--rule); border-radius:2px; font-size:0.82rem; color:var(--ink-soft);">
+            내려가기 전 물을 안 쟀으면 비워 두세요. 이 구간은 계산에서 빠지고, 오늘 채운 양부터 다음 구간이 시작됩니다.
+            아래 <b>2단계 새 통</b> · <b>3단계 체중</b> · <b>4단계 채운 무게</b>는 꼭 넣습니다.
+        </div>`;
+    } else if (c && c.tooShort) {
         box.innerHTML = `<div style="padding:8px 10px; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; font-size:0.82rem; color:#7a5c00;">
             직전 기록이 ${c.hours.toFixed(1)}시간 전이라 섭취량을 계산하지 않습니다.
             오늘 이미 입력한 케이지라면 저장할 때 <b>덮어쓰기</b>됩니다.
@@ -1512,7 +1615,8 @@ function ciUpdateCalc() {
             ${c.food !== null ? ` / 사료 <b class="mono">${c.food.toFixed(0)} g</b>` : ''}
             &nbsp;·&nbsp; 마리당 <b class="mono">${c.waterPc ? c.waterPc.toFixed(0) : '-'} mL/day</b>
             <div style="font-size:0.75rem; opacity:0.85; margin-top:3px;">
-                ${c.hours.toFixed(1)}시간 · ${c.animalDays.toFixed(2)} 마리·일
+                ${c.mr ? `물 ${c.hours.toFixed(1)}시간(내려가기 전 ${ciEsc(ciForm.waterTime)}까지) · 사료 ${c.foodHours.toFixed(1)}시간(지금까지)<br>`
+                       : `${c.hours.toFixed(1)}시간 · `}${c.animalDays.toFixed(2)} 마리·일
                 ${c.lossKnown ? `· 로스 ${c.loss.toFixed(1)}g
                     <span style="opacity:0.8;">(${c.bigBottle ? '1000 통 · ' : ''}증발 ${c.evapLoss.toFixed(1)} + 탈착 ${c.handLoss.toFixed(1)}, ${c.handlings}회)</span>`
                     : '· <b>로스 상수 미설정</b>'}
@@ -2169,6 +2273,20 @@ async function ciSave() {
     const occ = ciOccupants(savingCage);
     const c = ciComputeIntake();
 
+    // MR일에 내려가기 전 물을 넣었으면 그 시각이 있어야 구간을 끊을 수 있다
+    {
+        const mrIssue = ciMrTimeIssue();
+        if (mrIssue) {
+            alert(`${mrIssue}.
+
+1단계 「잰 시각」에 MR실로 내려가기 전 물통을 잰 시각을 넣으세요.
+` +
+                  `안 쟀으면 물 칸을 비우고 저장하면 됩니다 (이 구간만 계산에서 빠집니다).`);
+            ciSaving = false; ciBusy(false);
+            return;
+        }
+    }
+
     // 잔량이 지난번 채운 양보다 많으면 마신 양이 음수가 된다. 물리적으로 불가능하므로
     // 측정이나 입력이 틀린 것이다 — 저울 영점, 사료 흘림 주워 담김, 통 짝 바뀜 등.
     // 소량(측정 오차 범위)은 조용히 넘어가고, 그 이상이면 저장 전에 알린다.
@@ -2406,6 +2524,16 @@ async function ciSave() {
             feed.waterConsumed = null; feed.foodConsumed = null; feed.animalDays = null;
             feed.waterPerCapita = null; feed.foodPerCapita = null; feed.kgDays = null;
         }
+        // MR일 (2026-11-30): 물은 내려가기 전에 잰 시각(waterAt)까지 — intervalHours · animalDays · kgDays 가 그 구간이다.
+        // 사료는 지금까지라 구간을 따로 남긴다 (foodPerCapita 는 이미 그 구간으로 나눈 값).
+        // 측정이 멀쩡하므로 「처치일」(통째로 제외) 대신 「MR일」로 남긴다 — BP일처럼 기록·통계에는 들어가고
+        // 플래그가 있어 농도 기준값에서만 빠진다. 평소 기록은 null — 덮어쓸 때 옛 값이 merge 로 남지 않게.
+        const mrRow = !!(c && !c.tooShort && c.mr);
+        feed.waterAt = mrRow ? firebase.firestore.Timestamp.fromDate(new Date(c.waterEndMs)) : null;
+        feed.foodIntervalHours = mrRow ? Number(c.foodHours.toFixed(2)) : null;
+        feed.foodAnimalDays = mrRow ? Number(c.foodAnimalDays.toFixed(3)) : null;
+        feed.foodKgDays = (mrRow && c.foodKgDays > 0) ? Number(c.foodKgDays.toFixed(3)) : null;
+        if (mrRow) feed.flags = feed.flags.map(f => f === '처치일' ? 'MR일' : f);
         // 투약량도 항상 이번 화면이 계산한 값으로 쓴다 (0이면 0으로 — 낡은 값 잔존 방지)
         feed.doseCc = Number(ciForm._doseCc) || 0;
         feed.doseMg = Number(ciForm._doseMg) || 0;
