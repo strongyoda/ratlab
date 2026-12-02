@@ -2099,7 +2099,7 @@ function ciUpdateDose() {
     // 단, 고염식을 끊은 다음 날 처음 재는 구간(전환 뒤 첫 구간)은 하한을 옛 고염식 기준값으로 걸지 않는다 —
     // 끊어서 줄어든 게 정상인데 옛 값(마리당 80)으로 하한을 걸면 하루 더 1/3만 들어간다.
     // 고염식 중단 직후 7일(전환 주)은 따로 (global.js doseDietWindow): 끊은 뒤 잰 값의 최대 — 방금 잰 이번 구간도,
-    // 주말 · BP · MR 구간도 넣는다(많이 마신 값은 농도를 낮추는 쪽) — 와 하한(끊기 전 평일 중앙값의 ½) 중 큰 것.
+    // 주말 · BP · MR 구간도 넣는다(많이 마신 값은 농도를 낮추는 쪽) — 와 하한(끊기 전 평일 중앙값의 ¼, global.js DOSE_DIET_FLOOR_FRAC) 중 큰 것.
     const dietWin = ciDietWin[ciCurrent] || null;
     if (dietWin && !(Number(ciForm.manualPc) > 0)) {
         const nowPc = (c && !c.tooShort && c.waterPc > 0 && !(ciForm.flags || []).includes('이상')) ? c.waterPc : 0;
@@ -2108,7 +2108,7 @@ function ciUpdateDose() {
         if (pick > 0) {
             expectedPc = pick;
             pcSource = `고염식 중단 ${dietWin.day}일째 — 끊은 뒤 최대 ${postMax > 0 ? postMax.toFixed(1) : '없음'}` +
-                (dietWin.floor ? ` · 하한 ${dietWin.floor.toFixed(1)}(끊기 전 중앙값 ${dietWin.preMedian.toFixed(1)}의 ½)` : '') + ' 중 큰 값';
+                (dietWin.floor ? ` · 하한 ${dietWin.floor.toFixed(1)}(끊기 전 중앙값 ${dietWin.preMedian.toFixed(1)}의 ${DOSE_DIET_FLOOR_LABEL})` : '') + ' 중 큰 값';
         }
     }
     const dietNow = ciDietBase[ciCurrent] || {};

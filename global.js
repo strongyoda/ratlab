@@ -666,7 +666,7 @@ function prepCoefFor(ctx) {
     // 고염식을 끊은 케이지는 끊은 뒤 구간만 기준으로 (doseBaseRows). 부족분 장부는 그대로 rows.
     const base = doseBaseRows(rows, cfg, occ, today);
     let pc = recentWaterPc(base.rows, winOpt) ?? recentWaterPc(base.rows, Object.assign({ includeWeekend: true }, winOpt));
-    // 고염식 중단 전환 주(끊은 다음 날부터 7일)는 케이지별 입력과 같은 기준 — 끊은 뒤 최대와 하한(끊기 전 중앙값 ½) 중 큰 것.
+    // 고염식 중단 전환 주(끊은 다음 날부터 7일)는 케이지별 입력과 같은 기준 — 끊은 뒤 최대와 하한(끊기 전 중앙값 ¼, 12/3까지 ½) 중 큰 것.
     // (예전엔 끊은 다음 날 원액 미리보기만 옛 기준의 1/4로 잡았다. 실제 조제도 같은 기준이 되었으니 맞춘다)
     const dw = doseDietWindow(rows, cfg, occ, today);
     const dietGuess = !!(dw && dw.pc);
@@ -895,7 +895,7 @@ function doseBaseRows(rows, cfg, occ, today) {
 // 파일럿 13.5 G1은 끊은 뒤 28~37로 평평했다 — 전환 직후 섭취는 케이지마다 평평할 수도, 다시 오를 수도 있다.
 // 그래서 끊은 다음 날부터 7일 동안은:
 //  · 예상 섭취량 = 끊은 뒤 잰 값의 최대(주말 · BP · MR 구간도 넣는다 — 많이 마신 값은 농도를 낮추는 쪽이라 안전)와
-//    하한(끊기 전 10일 평일 중앙값의 ½) 중 큰 것. 하한 때문에 첫날 줄어든 값 하나로 진하게 타지 않는다.
+//    하한(끊기 전 10일 평일 중앙값의 ¼ — 12/3까지 ½, DOSE_DIET_FLOOR_FRAC 주석) 중 큰 것. 하한 때문에 첫날 줄어든 값 하나로 진하게 타지 않는다.
 //    B1 4번에 적용했으면 1.50 대신 0.77 mg/mL → 161 · 216. 파일럿처럼 ⅓로 평평하면 목표의 절반쯤 들어간다(덜 들어가는 쪽).
 //  · 부족분 보정은 걸지 않는다(이득 1) — 이 주의 과 · 부족은 전환이 만든 것이다.
 //  · 이 주에 끝난 구간은 부족분 장부에서도 뺀다(doseGainFor skip) — 8일째에 전환 주 부족분을 몰아 갚는 튐을 막는다.
@@ -907,7 +907,13 @@ function doseDietSkip(cfg, occ, today) {
     const since = doseDietResetDate(cfg, occ, today);
     return since ? { after: since, through: doseShift(since, DOSE_DIET_SWITCH_DAYS) } : null;
 }
-const DOSE_DIET_FLOOR_FRAC = 0.5;
+// 하한 비율 — 2026-12-03 ½ → ¼. B2 G3 8번(11/30 중단)·10번(12/1 중단)이 끊은 뒤 첫 구간에 둘 다
+// 끊기 전 평일 중앙값의 17%만 마셨다(8번 130.5 → 22.7, 10번 215 → 37.1). 체중은 늘고 사료도 평소대로 —
+// 소금이 빠진 정상 섭취였다. ½ 하한이면 전환 주 내내 목표의 ⅓(약 70 mg/kg/일)만 들어간다.
+// ¼이면 그 섭취에서 약 130~140, ½까지 다시 늘어도 약 400으로 상한(467) 아래다.
+// (B1 4번처럼 첫날 값이 ¼보다 높으면 하한은 안 걸리고 끊은 뒤 최대를 그대로 쓴다 — 그 경우는 ½일 때와 같다)
+const DOSE_DIET_FLOOR_FRAC = 0.25;
+const DOSE_DIET_FLOOR_LABEL = '¼';
 function doseDietWindow(rows, cfg, occ, today) {
     const since = doseDietResetDate(cfg, occ, today);
     if (!since || !(today > since)) return null;
