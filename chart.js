@@ -1251,6 +1251,10 @@ function chGroupOpts(opts, yTitle) {
     if (opts.scales && opts.scales.y) opts.scales.y.title = { display: true, text: yTitle, font: { size: 11 } };
 }
 
+// 비교 대상(코호트 · 그룹 묶음 · 조건) 색 — 군 색(G1 초록 · G2 빨강 · G3 파랑)과 겹치지 않게 잉크 · 주황 · 남색 …
+// 열 안의 그래프는 군 색, 맨 위 타임라인 · 겹쳐 보기는 대상 색이라 둘이 같으면 「빨강 = G2인지 A인지」 헷갈린다.
+const CH_UNIT_COLORS = ['#23282E', '#B45309', '#2B5F8A', '#7B5AA6', '#00838F', '#AD1457'];
+
 // 코호트 분석 결과 맨 위 섹션 바로가기 — 카드가 10개라 내려가며 찾지 않게
 function chSecNav(resDiv, sfx) {
     if (sfx !== '_main' || !resDiv) return;
@@ -1354,6 +1358,7 @@ async function analyzeTrend() {
 
     const container = document.getElementById('trend-res-area');
     container.innerHTML = '<div class="loader"></div> 데이터 분석 중...';
+    { const ov = document.getElementById('batch-overlay-wrapper'); if (ov) ov.remove(); }
 
     trendScatterCharts = { low: null, high: null };
     trendTimepointsCache = [];
@@ -1477,8 +1482,13 @@ async function analyzeTrend() {
         let titleA = getTitleStr(critA, mode === 'single' ? 'Target' : 'Group A') + ` (n=${groupTarget.length})`;
         let titleB = (mode === 'single' ? `Control: 조건 미충족` : getTitleStr(critB, 'Group B')) + ` (n=${groupControl.length})`;
 
-        const groupsData = [ { name: titleA, color: '#E6194B', rats: groupTarget }, { name: titleB, color: mode === 'single' ? '#3CB44B' : '#4363d8', rats: groupControl } ];
+        const groupsData = [ { name: titleA, color: CH_UNIT_COLORS[0], rats: groupTarget }, { name: titleB, color: CH_UNIT_COLORS[1], rats: groupControl } ];
         renderUnifiedTimeline(groupsData, container);
+        if (typeof ceUnitOverlay === 'function')
+            ceUnitOverlay(container, [
+                { key: 'A', label: mode === 'single' ? '조건 충족' : 'Group A', color: CH_UNIT_COLORS[0], rats: groupTarget },
+                { key: 'B', label: mode === 'single' ? '조건 미충족' : 'Group B', color: CH_UNIT_COLORS[1], rats: groupControl }
+            ], measByRat, '조건 겹쳐 보기', `${titleA} · ${titleB}.`);
 
         await runRatListAnalysis(groupTarget, 'trend-res-low', '_tr_low', titleA, fixedOptions, 'low');
         await runRatListAnalysis(groupControl, 'trend-res-high', '_tr_high', titleB, fixedOptions, 'high');
@@ -1557,9 +1567,11 @@ async function loadGroupComparison() {
         const fixedOptions = { minX: -avgGap - 2, maxX: globalMaxX + 2, minSbp: globalMinSbp, maxSbp: globalMaxSbp, minWt: globalMinWt, maxWt: globalMaxWt, minAge: globalMinAge, maxAge: globalMaxAge, standardTicks: Array.from(unionStandardTicks), avgGap: avgGap };
 
         container.innerHTML = '';
-        const grpColors = ['#E6194B', '#3CB44B', '#4363D8'];
-        const groupsData = activeGroups.map((g, i) => ({ name: g.name + ' (' + g.selectedVals.map(v => v.replace('||', '(') + ')').join(', ') + ')', color: grpColors[i % grpColors.length], rats: allRatsObj.filter(r => g.selectedVals.includes(`${r.cohort}||${r.group || 'G1'}`)) }));
+        const grpColors = CH_UNIT_COLORS;
+        const groupsData = activeGroups.map((g, i) => ({ name: g.name + ' · ' + g.selectedVals.map(v => 'C' + v.replace('||', ' ')).join(', '), color: grpColors[i % grpColors.length], rats: allRatsObj.filter(r => g.selectedVals.includes(`${r.cohort}||${r.group || 'G1'}`)) }));
         renderUnifiedTimeline(groupsData, container);
+        if (typeof ceUnitOverlay === 'function')
+            ceUnitOverlay(container, groupsData.map((g, i) => ({ key: 'u' + i, label: g.name, color: g.color, rats: g.rats })), measByRat, '그룹 겹쳐 보기');
 
         let globalMaxAreLoc = 0; let globalMaxInfLoc = 0; const infTps = ['D2', 'W1', 'W4', 'W8', 'W12'];
 
@@ -1913,7 +1925,7 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
 
 async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, customTitle, fixedOptions, groupKey) {
     const resDiv = document.getElementById(targetDivId);
-    const headerHtml = `<div style="position:sticky; top:60px; z-index:90; background:var(--paper); padding:10px; border-bottom:2px solid var(--ink); margin-bottom:15px; text-align:center;"><span style="font-weight:bold; color:var(--ink); font-size:1rem;">${customTitle}</span></div>`;
+    const headerHtml = `<div style="position:sticky; top:60px; z-index:90; background:var(--paper); padding:10px; border-bottom:1px solid var(--ink); margin-bottom:15px; text-align:center;"><span style="font-weight:bold; color:var(--ink); font-size:1rem;">${customTitle}</span></div>`;
     if (!ratDataList || ratDataList.length === 0) { resDiv.innerHTML = headerHtml + `<div style="padding:20px; text-align:center; color:var(--ink-soft);">해당 그룹에 포함된 개체가 없습니다.</div>`; return; }
     resDiv.innerHTML = headerHtml + `<div class="loader"></div> 로딩 중...`;
 
@@ -1967,8 +1979,8 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
                     if (xVal > maxDataPod) maxDataPod = xVal; if (xVal < globalMinX) globalMinX = xVal; if (xVal > globalMaxX) globalMaxX = xVal;
                     const jitter = window.isAgeMode ? 0 : (Math.random() - 0.5) * 0.4; const groupX = window.isAgeMode ? Math.round(xVal * 7) / 7 : Math.round(xVal);
 
-                    if (d.weight) { scatterDataWt.push({ x: xVal + jitter, y: d.weight, rid: rid, label: labelText, realX: xVal }); existTicksWt.add(groupX); if (d.weight < minWt) minWt = d.weight; if (d.weight > maxWt) maxWt = d.weight; }
-                    if (d.sbp) { scatterDataSbp.push({ x: xVal + jitter, y: d.sbp, rid: rid, label: labelText, realX: xVal }); existTicksSbp.add(groupX); if (d.sbp < minSbp) minSbp = d.sbp; if (d.sbp > maxSbp) maxSbp = d.sbp; }
+                    if (d.weight) { scatterDataWt.push({ x: xVal + jitter, y: d.weight, rid: rid, label: labelText, realX: xVal, gk: chGk(r) }); existTicksWt.add(groupX); if (d.weight < minWt) minWt = d.weight; if (d.weight > maxWt) maxWt = d.weight; }
+                    if (d.sbp) { scatterDataSbp.push({ x: xVal + jitter, y: d.sbp, rid: rid, label: labelText, realX: xVal, gk: chGk(r) }); existTicksSbp.add(groupX); if (d.sbp < minSbp) minSbp = d.sbp; if (d.sbp > maxSbp) maxSbp = d.sbp; }
                     if (!window.isAgeMode && (!tickLabelMap[groupX] || globalPodMap.hasOwnProperty(labelText))) tickLabelMap[groupX] = labelText;
                 }
             });
@@ -2170,12 +2182,19 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
             }
         };
 
+        // 체중 · 혈압은 군별 선 (코호트 분석과 같은 규칙 · 같은 색). 조건끼리의 비교는 위 「겹쳐 보기」 카드가 맡는다.
+        const cfgBy = {};
+        const rlCohorts = [...new Set(ratDataList.map(r => String(r.cohort)))];
+        try { (await Promise.all(rlCohorts.map(c => getCohortConfig(c)))).forEach((cf, i) => { cfgBy[rlCohorts[i]] = cf || {}; }); } catch (e) { console.warn('코호트 설정 읽기 실패', e); }
+        const gInfo = chGroupInfo(ratDataList, cfgBy);
         const wtOpts = createChartOptions(rangeWtX.min, rangeWtX.max, rangeWtY.min, rangeWtY.max);
-        const wtChart = chMakeChart(wtChartId, { type: 'scatter', data: { datasets: [{ type: 'line', label: 'Average', data: avgLineWt, borderColor: '#00c853', borderWidth: 2, tension: 0.1, pointRadius: 3 }, { type: 'scatter', label: 'Individual', data: scatterDataWt, backgroundColor: 'rgba(0, 200, 83, 0.3)', pointRadius: 3, hidden: !isIndividualVisible }] }, options: wtOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin] });
+        chGroupOpts(wtOpts, '체중 (g)');
+        const wtChart = chMakeChart(wtChartId, { type: 'scatter', data: { datasets: [...chGroupLineSets(scatterDataWt, gInfo), chIndivSet(scatterDataWt, gInfo)] }, options: wtOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin] });
         document.getElementById(wtChartId).ondblclick = () => wtChart.resetZoom();
 
         const bpOpts = createChartOptions(rangeSbpX.min, rangeSbpX.max, rangeSbpY.min, rangeSbpY.max);
-        const bpChart = chMakeChart(bpChartId, { type: 'scatter', data: { datasets: [{ type: 'line', label: 'Average', data: avgLineSbp, borderColor: '#d32f2f', borderWidth: 2, tension: 0.1 }, { type: 'scatter', label: 'Individual', data: scatterDataSbp, backgroundColor: 'rgba(211, 47, 47, 0.3)', pointRadius: 3, hidden: !isIndividualVisible }] }, options: bpOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin] });
+        chGroupOpts(bpOpts, 'SBP (mmHg)');
+        const bpChart = chMakeChart(bpChartId, { type: 'scatter', data: { datasets: [...chGroupLineSets(scatterDataSbp, gInfo), chIndivSet(scatterDataSbp, gInfo)] }, options: bpOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin] });
         document.getElementById(bpChartId).ondblclick = () => bpChart.resetZoom();
 
         wtChart._syncType = 'wt'; bpChart._syncType = 'sbp'; wtChart._syncScope = 'trend'; bpChart._syncScope = 'trend';
@@ -2190,88 +2209,6 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
 
     } catch (e) { console.error(e); resDiv.innerHTML = headerHtml + `<p style="color:red">오류 발생: ${e.message}</p>`; }
 }
-
-// ==========================================
-// 생존율(Survival Rate) 차트 동적 업데이트 함수
-// ==========================================
-window.updateSurvivalChart = function(suffix, chartId) {
-    const cache = window.survDataCache[suffix];
-    if(!cache) return;
-
-    const excSurgFail = document.getElementById(`chk-exc-surgfail${suffix}`).checked;
-    const excSac = document.getElementById(`chk-exc-sac${suffix}`).checked;
-
-    // 필터링 적용 (해당 원인이면 전체 집단에서 아예 배제)
-    const validRats = cache.allRats.filter(r => {
-        const cod = r.cod || extractLegacyCod(r.codFull) || '';
-        if(excSurgFail && cod === 'Surgical Failure') return false;
-        if(excSac && cod === 'Sacrifice') return false;
-        return true;
-    });
-
-    let minAge = 999, maxAge = 0;
-    const deathByAge = {};
-    let totalPod = 0, validPodCnt = 0;
-
-    validRats.forEach(r => {
-        const arrAge = r.arrivalAge ? Number(r.arrivalAge) : 6;
-        let endAge = arrAge;
-
-        if (r.status === '사망' && r.deathDate) {
-            if(r.arrivalDate) endAge = arrAge + ((new Date(r.deathDate) - new Date(r.arrivalDate)) / (1000 * 60 * 60 * 24 * 7));
-            const w = Math.floor(endAge);
-            deathByAge[w] = (deathByAge[w] || 0) + 1;
-
-            if (r.surgeryDate) {
-                const pod = Math.floor((new Date(r.deathDate) - new Date(r.surgeryDate)) / 86400000);
-                totalPod += pod;
-                validPodCnt++;
-            }
-        } else if (r.arrivalDate) {
-            endAge = arrAge + (daysBetween(r.arrivalDate) / 7);
-        }
-
-        if(endAge < minAge) minAge = Math.floor(endAge);
-        if(endAge > maxAge) maxAge = Math.ceil(endAge);
-    });
-
-    if(minAge === 999) minAge = 6;
-    const targetMinAge = (cache.fixedOpt && cache.fixedOpt.minAge !== undefined) ? Math.floor(cache.fixedOpt.minAge) : minAge;
-    const targetMaxAge = (cache.fixedOpt && cache.fixedOpt.maxAge !== undefined) ? Math.ceil(cache.fixedOpt.maxAge) : Math.ceil(maxAge);
-
-    const survLabels = [], survData = [];
-    let currentAlive = validRats.length; // 필터링된 총 마리수 기준
-
-    for (let w = targetMinAge; w <= targetMaxAge; w++) {
-        survLabels.push(`${w}주령`);
-        if (deathByAge[w]) currentAlive -= deathByAge[w];
-        survData.push(validRats.length > 0 ? (currentAlive / validRats.length) * 100 : 0);
-    }
-
-    // 평균 생존 텍스트 갱신
-    const avgTxtEl = document.getElementById(`surv-avg-txt${suffix}`);
-    if(avgTxtEl) {
-        avgTxtEl.innerText = `[사망개체 평균 생존: POD ${validPodCnt > 0 ? (totalPod / validPodCnt).toFixed(1) : '-'}일] (N=${validRats.length})`;
-    }
-
-    // 차트 업데이트 로직
-    let chartInstance = Chart.getChart(chartId);
-
-    if (chartInstance) {
-        chartInstance.data.labels = survLabels;
-        chartInstance.data.datasets[0].data = survData;
-        chartInstance.update();
-    } else {
-        chMakeChart(chartId, {
-            type: 'line',
-            data: {
-                labels: survLabels,
-                datasets: [{ label: 'Survival Rate (%)', data: survData, borderColor: '#333', backgroundColor: 'rgba(0,0,0,0.1)', fill: true, stepped: true }]
-            },
-            options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100, title: { display: true, text: '생존율 (%)', font: { size: 11 } } } } }
-        });
-    }
-};
 
 // [공통] 필터 적용 로직 (개체 숨김 + 시점 숨김 동시 적용)
 function applyChartFilters(chart) {
@@ -2914,7 +2851,7 @@ async function loadCohortComparison() {
 
         const fixedOptions = { minX: actualMinX, maxX: globalMaxX + 2, minSbp: globalMinSbp, maxSbp: globalMaxSbp, minWt: globalMinWt, maxWt: globalMaxWt, minAge: globalMinAge, maxAge: globalMaxAge, standardTicks: Array.from(unionStandardTicks), maxAreLoc: globalMaxAreLoc, maxInfLoc: globalMaxInfLoc, avgGap: avgGap };
         container.innerHTML = '';
-        const colors = ['#E6194B', '#3CB44B', '#4363D8', '#F58231', '#911EB4', '#46F0F0'];
+        const colors = CH_UNIT_COLORS;
 
         const groupsData = comparisonUnits.map((unit, i) => {
             return {
@@ -2924,6 +2861,9 @@ async function loadCohortComparison() {
             };
         });
         renderUnifiedTimeline(groupsData, container);
+        if (typeof ceUnitOverlay === 'function')
+            ceUnitOverlay(container, groupsData.map((g, i) => ({ key: 'u' + i, label: g.name, color: g.color, rats: g.rats })), measByRat, '코호트 겹쳐 보기',
+                          '코호트마다 처치 일정이 다르면 같은 POD라도 처치 단계가 다를 수 있습니다.');
 
         for(let i=0; i<comparisonUnits.length; i++) {
             const unit = comparisonUnits[i];
@@ -2952,13 +2892,13 @@ window.switchTrendMode = function() {
     if(mode === 'single') {
         btnB.style.display = 'none';
         if(warningMsg) warningMsg.style.display = 'none'; // 경고창 숨김
-        btnA.innerText = '🟨 타겟 (Target) 조건 세팅';
+        btnA.innerText = '조건 세팅';
         switchTrendTab('a');
         btnA.style.cursor = 'default';
     } else {
         btnB.style.display = 'block';
         if(warningMsg) warningMsg.style.display = 'flex'; // 경고창 표시
-        btnA.innerText = '🟨 Group A 조건 세팅';
+        btnA.innerText = 'Group A 조건 세팅';
         switchTrendTab('a');
     }
 };
@@ -2972,7 +2912,7 @@ window.switchTrendTab = function(grp) {
         document.getElementById('trend-panel-a').style.display = 'block';
         document.getElementById('trend-panel-b').style.display = 'none';
 
-        btnA.style.cssText = `flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:2px solid var(--ink); background:var(--stock-blue-soft); color:var(--ink); border-radius:2px; ${mode === 'single' ? 'cursor:default;' : 'cursor:pointer;'}`;
+        btnA.style.cssText = `flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px solid var(--ink); background:var(--stock-blue-soft); color:var(--ink); border-radius:2px; ${mode === 'single' ? 'cursor:default;' : 'cursor:pointer;'}`;
 
         if(mode !== 'single') {
             btnB.style.cssText = "flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px dashed var(--rule); background:var(--paper); color:var(--ink-soft); border-radius:2px; cursor:pointer;";
@@ -2981,7 +2921,7 @@ window.switchTrendTab = function(grp) {
         document.getElementById('trend-panel-a').style.display = 'none';
         document.getElementById('trend-panel-b').style.display = 'block';
 
-        btnB.style.cssText = "flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:2px solid var(--ink); background:var(--stock-green-soft); color:var(--approve); border-radius:2px; cursor:pointer;";
+        btnB.style.cssText = "flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px solid var(--ink); background:var(--stock-green-soft); color:var(--approve); border-radius:2px; cursor:pointer;";
         btnA.style.cssText = "flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px dashed var(--rule); background:var(--paper); color:var(--ink-soft); border-radius:2px; cursor:pointer;";
     }
 };
@@ -3285,24 +3225,23 @@ function renderUnifiedTimeline(groupsData, container) {
 
     const wrapper = document.createElement('div');
     wrapper.id = 'unified-timeline-wrapper';
-    wrapper.style.width = '98%';
+    wrapper.style.width = '100%';
+    wrapper.style.boxSizing = 'border-box';
     wrapper.style.gridColumn = '1 / -1';
     wrapper.style.flex = '0 0 100%';
     wrapper.style.marginBottom = '25px';
-    wrapper.style.background = '#fff';
+    wrapper.style.background = 'var(--sheet)';
     wrapper.style.border = '1px solid var(--rule)';
     wrapper.style.borderRadius = '2px';
     wrapper.style.padding = '15px';
-    wrapper.style.boxShadow = '0 4px 10px rgba(0,0,0,0.05)';
 
     const canvasId = 'unified-timeline-' + Date.now();
 
     wrapper.innerHTML = `
-        <h4 style="margin:0 0 5px 0; color:var(--navy); text-align:center;">⏳ 비교군 통합 이벤트 타임라인</h4>
-        <div style="text-align:center; font-size:0.85rem; color:var(--ink-soft); margin-bottom:10px; background:var(--paper); border:1px solid var(--rule); padding:5px; border-radius:2px;">
-            <b>도형 의미:</b> 🔵 MR 촬영 &nbsp;|&nbsp; <b>H</b> Histology 샘플 &nbsp;|&nbsp; <b>C</b> Cast 샘플 <br>
-            <span style="font-size:0.75rem;">(노란 점선: 각 비교군에서 진행된 <b>'동일한 시점(이벤트)'의 가장 앞선 기준점</b>을 연결한 선입니다)</span>
-        </div>
+        <h4 style="margin:0 0 4px; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">비교 대상 이벤트 타임라인</h4>
+        <p style="margin:6px 0 10px; font-size:0.8rem; color:var(--ink-soft); line-height:1.5;">
+            ● MR 촬영 · <b>H</b> Histology 샘플 · <b>C</b> Cast 샘플. 노란 점선은 대상마다 같은 이벤트가 처음 일어난 시점을 이은 선입니다.
+        </p>
         <div style="position:relative; height:150px; width:100%;">
             <canvas id="${canvasId}"></canvas>
         </div>
@@ -3318,6 +3257,7 @@ function renderUnifiedTimeline(groupsData, container) {
         const areWrap = document.createElement('div');
         areWrap.id = 'unified-are-map-wrapper';
         areWrap.style.cssText = wrapper.style.cssText;
+        areWrap.style.overflowX = 'auto';
         areWrap.innerHTML = areMapHtml;
         container.parentNode.insertBefore(areWrap, container);
     }
@@ -3615,14 +3555,17 @@ window.updateSurvivalChart = function(suffix, chartId) {
             const sf = document.getElementById(`chk-exc-surgfail${suffix}`), sa = document.getElementById(`chk-exc-sac${suffix}`);
             Object.keys(window.survDataCache || {}).filter(k => k !== suffix && k.startsWith(mm[1]) && /^\d+$/.test(k.slice(mm[1].length))).forEach(k => {
                 const a = document.getElementById(`chk-exc-surgfail${k}`), b2 = document.getElementById(`chk-exc-sac${k}`);
+                if (!a || !b2) return;   // 다시 분석할 때 아직 안 그려진 열(이전 실행의 캐시만 남음) — 그 열은 자기 차례에 그린다
                 if (a && sf) a.checked = sf.checked; if (b2 && sa) b2.checked = sa.checked;
                 window.updateSurvivalChart(k, chartId.replace(suffix, k));
             });
         } finally { window.__survMirror = false; }
     }
 
-    const excSurgFail = document.getElementById(`chk-exc-surgfail${suffix}`).checked;
-    const excSac = document.getElementById(`chk-exc-sac${suffix}`).checked;
+    const sfBox = document.getElementById(`chk-exc-surgfail${suffix}`), saBox = document.getElementById(`chk-exc-sac${suffix}`);
+    if (!sfBox || !saBox) return;
+    const excSurgFail = sfBox.checked;
+    const excSac = saBox.checked;
 
     // 필터링 적용 (해당 원인이면 전체 집단(N)에서 아예 배제)
     const validRats = cache.allRats.filter(r => {

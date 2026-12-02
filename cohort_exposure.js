@@ -564,10 +564,10 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
             <div style="font-size:0.76rem; color:var(--ink-soft); margin-top:6px;">
                 ${daily.estCages ? `아직 결찰 전인 케이지는 결찰일을 OVX + ${daily.gap[String(cohort)].ovx}일로 추정해 맞췄습니다. ` : ''}생존 곡선은 결찰일부터, 계획 희생 · 생존 중은 중도절단으로 셉니다.
             </div>`;
-        ceDrawDaily('batOvWt', gks.filter(g => wt[g]), gInfo, wt, daily.events, '체중 g', '체중 (g)');
+        ceDrawDaily('batOvWt', gks.filter(g => wt[g]), gInfo, wt, daily.events, '체중 g', '체중 (g)', { unit: '마리', zero: false });
         ceDrawDaily('batOvWater', gks.filter(g => daily.water[g]), gInfo, daily.water, daily.events, '물 mL / 마리 · 일', '물 섭취 — 마리당 하루 (mL)');
         ceDrawDaily('batOvFood', gks.filter(g => daily.food[g]), gInfo, daily.food, daily.events, '사료 g / 마리 · 일', '사료 섭취 — 마리당 하루 (g)');
-        ceDrawDaily('batOvSbp', gks.filter(g => sbp[g]), gInfo, sbp, daily.events, 'SBP mmHg', '혈압 — 수축기 SBP (mmHg)');
+        ceDrawDaily('batOvSbp', gks.filter(g => sbp[g]), gInfo, sbp, daily.events, 'SBP mmHg', '혈압 — 수축기 SBP (mmHg)', { unit: '마리', zero: false });
         // 생존 곡선 (Kaplan–Meier, 결찰일부터)
         const surv = gks.map(gk => {
             const b = Number(gk.slice(1));
@@ -593,6 +593,116 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
     } catch (e) {
         console.error(e);
         wrap.innerHTML = `<div style="color:var(--stamp);">배치 겹쳐 보기를 계산하지 못했습니다: ${ceEsc(e.message)}</div>`;
+    }
+}
+
+// ============================================================
+//  비교 대상 겹쳐 보기 (2026-12-02) — 코호트 비교 · 그룹 비교 · 조건분석 공통
+//  예전에는 비교 대상이 좌우 열로만 나뉘어, 체중 · 혈압 · 생존을 비교하려면 두 그래프를 번갈아 봐야 했다.
+//  배치 비교의 「배치 겹쳐 보기」와 같은 모양으로, 대상마다 선 하나(± 표준오차)를 한 그래프에 겹친다.
+//  가로축은 결찰 기준 일(POD) — 수술일이 없는 개체는 그래프에서 빠지고 표의 마리 수에는 든다.
+//  물 · 사료는 케이지 단위라 개체 조건으로 나눌 수 없어 여기엔 넣지 않는다(각 열 아래 섭취 카드에 있음).
+//  units = [{ key, label, color, rats }], measByRat = { ratId: [측정 문서] } — 이미 읽은 것을 넘긴다(추가 읽기 없음).
+// ============================================================
+async function ceUnitOverlay(container, units, measByRat, title, note) {
+    const old = document.getElementById('batch-overlay-wrapper'); if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'batch-overlay-wrapper'; wrap.className = 'card ce-ov';
+    container.parentNode.insertBefore(wrap, container);
+    try {
+        const dd = (a, b) => Math.round((ceMs(b) - ceMs(a)) / 864e5);
+        const today = getTodayStr();
+        const isSac = r => !!r.sampleDate && (r.cod === 'Sacrifice' || !r.cod);
+        const codOf = r => r.cod || (typeof extractLegacyCod === 'function' ? extractLegacyCod(r.codFull) : '') || '';
+        const med = a => { if (!a.length) return null; const t = a.slice().sort((x, y) => x - y); return t[Math.floor((t.length - 1) / 2)]; };
+        const mean = a => a.length ? a.reduce((p, c) => p + c, 0) / a.length : null;
+        const f = (v, d = 0) => (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
+        const gInfo = {}, wt = {}, sbp = {};
+        const put = (m, k, x, v) => { m[k] = m[k] || {}; (m[k][x] = m[k][x] || []).push(v); };
+        units.forEach(u => {
+            gInfo[u.key] = { label: `${u.label} (n=${u.rats.length})`, color: u.color };
+            u.rats.forEach(r => {
+                const s = doseDateOf(r.surgeryDate); if (!s) return;
+                (measByRat[r.ratId] || []).forEach(m => {
+                    const d = String(m.date || '').slice(0, 10); if (!d) return;
+                    const x = dd(s, d);
+                    if (Number(m.weight) > 0) put(wt, u.key, x, Number(m.weight));
+                    if (Number(m.sbp) > 0) put(sbp, u.key, x, Number(m.sbp));
+                });
+            });
+        });
+        const rows = units.map(u => {
+            const rs = u.rats;
+            const dead = rs.filter(r => r.status === '사망' || r.deathDate);
+            const fail = rs.filter(r => codOf(r) === 'Surgical Failure');
+            const unexp = dead.filter(r => !isSac(r));
+            const cods = {};
+            unexp.forEach(r => { const c = codOf(r) || '미기록'; cods[c] = (cods[c] || 0) + 1; });
+            const pods = unexp.map(r => { const s = doseDateOf(r.surgeryDate), d = doseDateOf(r.deathDate); return (s && d) ? dd(s, d) : null; }).filter(v => v !== null);
+            const judged = rs.filter(r => r.are), areO = judged.filter(r => String(r.are).startsWith('O'));
+            const w0 = mean(Object.entries(wt[u.key] || {}).filter(([x]) => Number(x) >= -2 && Number(x) <= 0).flatMap(([, v]) => v));
+            const codTxt = Object.entries(cods).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${ceEsc(c)} ${n}`).join(', ');
+            return `<tr>
+                <td class="ce-ov-name"><span class="ce-ov-key" style="background:${u.color}"></span>${ceEsc(u.label)}</td>
+                <td class="mono">${rs.length}</td>
+                <td class="mono">${rs.length - dead.length}</td>
+                <td>${unexp.length ? `<span class="mono">${unexp.length}</span> <span class="ce-ov-sub">${codTxt}</span>` : '<span class="mono">0</span>'}</td>
+                <td class="mono">${fail.length}</td>
+                <td class="mono">${pods.length ? `${med(pods)} <span class="ce-ov-sub">(${Math.min(...pods)}~${Math.max(...pods)})</span>` : '-'}</td>
+                <td class="mono">${judged.length ? `${areO.length}/${judged.length}` : '-'}</td>
+                <td class="mono">${f(w0, 1)}</td>
+            </tr>`;
+        }).join('');
+        const sfx = 'Ov' + Date.now();
+        wrap.innerHTML = `
+            <h4 class="ce-ov-title">${ceEsc(title || '겹쳐 보기')}</h4>
+            <p class="ce-ov-note">${note ? ceEsc(note) + ' ' : ''}가로축은 결찰 기준 일(POD), 선은 평균 · 옅은 띠는 ± 표준오차, n은 마리. 수술일이 없는 개체는 그래프에서 빠집니다.</p>
+            <div class="ce-ov-tablewrap"><table class="ce-ov-table">
+                <thead><tr><th>대상</th><th>마리</th><th>생존</th><th>예정 외 사망 (사인)</th><th>수술 실패</th><th>사망 POD 중앙 (범위)</th><th>ARE O/판정</th><th>결찰 시 체중 g</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>
+            <div class="ce-ov-grid">
+                <div class="ce-ov-chart"><canvas id="ceOvWt${sfx}"></canvas></div>
+                <div class="ce-ov-chart"><canvas id="ceOvSbp${sfx}"></canvas></div>
+                <div class="ce-ov-chart"><canvas id="ceOvSurv${sfx}"></canvas></div>
+            </div>`;
+        // 처치 세로선 — 한 코호트끼리 비교할 때만(코호트마다 일정이 달라 섞으면 틀린 선이 된다)
+        let events = [];
+        const allRats = units.flatMap(u => u.rats);
+        const cohorts = [...new Set(allRats.map(r => String(r.cohort)))];
+        if (cohorts.length === 1 && typeof getCohortConfig === 'function') {
+            try {
+                const cfg = await getCohortConfig(cohorts[0]) || {};
+                events = ceEventList(allRats, { [cohorts[0]]: cfg }, (r, day) => { const s = doseDateOf(r.surgeryDate); return (s && day) ? dd(s, day) : null; });
+            } catch (e) { console.warn('겹쳐 보기 처치선', e); }
+        }
+        const keys = units.map(u => u.key);
+        ceDrawDaily(`ceOvWt${sfx}`, keys.filter(k => wt[k]), gInfo, wt, events, '체중 (g)', '체중', { unit: '마리', zero: false });
+        ceDrawDaily(`ceOvSbp${sfx}`, keys.filter(k => sbp[k]), gInfo, sbp, events, 'SBP (mmHg)', '혈압 — 수축기', { unit: '마리', zero: false });
+        // 생존 곡선 (Kaplan–Meier, 결찰일부터 · 계획 희생과 생존 중은 중도절단)
+        const surv = units.map(u => {
+            const pts = u.rats.filter(r => doseDateOf(r.surgeryDate)).map(r => {
+                const s = doseDateOf(r.surgeryDate), d = doseDateOf(r.deathDate);
+                return { t: dd(s, d || today), event: !!d && !isSac(r) };
+            }).sort((a, b) => a.t - b.t);
+            if (!pts.length) return null;
+            let atRisk = pts.length, sv = 1;
+            const data = [{ x: 0, y: 100 }];
+            [...new Set(pts.map(p => p.t))].forEach(t => {
+                const ev = pts.filter(p => p.t === t && p.event).length, out = pts.filter(p => p.t === t).length;
+                if (ev) { data.push({ x: t, y: sv * 100 }); sv *= (1 - ev / atRisk); data.push({ x: t, y: sv * 100 }); }
+                atRisk -= out;
+            });
+            data.push({ x: Math.max(...pts.map(p => p.t)), y: sv * 100 });
+            return { label: gInfo[u.key].label, data, borderColor: u.color, backgroundColor: u.color, borderWidth: 2, pointRadius: 0, tension: 0 };
+        }).filter(Boolean);
+        if (surv.length) chMakeChart(`ceOvSurv${sfx}`, { type: 'line', data: { datasets: surv }, options: { responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } }, title: ceTitle('생존율 — 결찰 후'),
+                       tooltip: { callbacks: { title: it => it.length ? `POD ${it[0].parsed.x}` : '', label: it => `${it.dataset.label}: ${it.parsed.y.toFixed(0)}%` } } },
+            scales: { x: { type: 'linear', min: 0, title: { display: true, text: '결찰 기준 일 (POD)' } }, y: { min: 0, max: 100, title: { display: true, text: '생존율 (%)' } } } } });
+        else { const cv = document.getElementById(`ceOvSurv${sfx}`); if (cv) cv.parentElement.innerHTML = '<div class="ce-ov-empty">결찰한 개체가 없습니다 (생존 곡선)</div>'; }
+    } catch (e) {
+        console.error(e);
+        wrap.innerHTML = `<div style="color:var(--stamp);">겹쳐 보기를 계산하지 못했습니다: ${ceEsc(e.message)}</div>`;
     }
 }
 
@@ -658,7 +768,9 @@ const ceEventPlugin = {
 const ceTitle = text => text ? { display: true, text, align: 'start', color: '#1F2328', font: { size: 13, weight: 'bold' }, padding: { top: 2, bottom: 8 } } : { display: false };
 
 // 일 단위 군별 선 + ± 표준오차 띠, 숫자 x축(POD)
-function ceDrawDaily(canvasId, groups, gInfo, byG, events, yTitle, title) {
+// opt.unit = 툴팁의 n 단위(물·사료 = 케이지, 체중·혈압 = 마리), opt.zero = y축을 0부터 (섭취량만)
+function ceDrawDaily(canvasId, groups, gInfo, byG, events, yTitle, title, opt) {
+    opt = Object.assign({ unit: '케이지', zero: true }, opt || {});
     const cv = document.getElementById(canvasId);
     if (!cv || typeof Chart === 'undefined') return;
     const xs = [...new Set(groups.flatMap(gk => Object.keys(byG[gk] || {}).map(Number)))].sort((a, b) => a - b);
@@ -691,13 +803,13 @@ function ceDrawDaily(canvasId, groups, gInfo, byG, events, yTitle, title) {
                 legend: { labels: { boxWidth: 12, font: { size: 11 }, filter: it => !String(it.text).startsWith('_') } },
                 tooltip: { filter: it => !String(it.dataset.label).startsWith('_'),
                            callbacks: { title: items => items.length ? `POD ${items[0].parsed.x}` : '',
-                                        label: it => `${it.dataset.label}: ${it.parsed.y.toFixed(1)}${it.raw && it.raw.n ? ` (케이지 ${it.raw.n})` : ''}` } }
+                                        label: it => `${it.dataset.label}: ${it.parsed.y.toFixed(1)}${it.raw && it.raw.n ? ` (${opt.unit} ${it.raw.n})` : ''}` } }
             },
             scales: {
                 x: { type: 'linear', min: minX, max: maxX, title: { display: true, text: '결찰 기준 일 (POD)' },
                      afterBuildTicks: sc => { const t = []; for (let v = Math.ceil(sc.min / 7) * 7; v <= sc.max; v += 7) t.push({ value: v }); sc.ticks = t; },
                      ticks: { callback: v => (v === 0 ? 'D0' : v > 0 && v % 7 === 0 ? `W${v / 7}` : `D${v}`) }, grid: { color: '#f0f0f0' } },
-                y: { beginAtZero: true, title: { display: true, text: yTitle }, grid: { color: '#f0f0f0' } }
+                y: { beginAtZero: opt.zero, title: { display: true, text: yTitle }, grid: { color: '#f0f0f0' } }
             }
         },
         plugins: [ceEventPlugin]

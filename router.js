@@ -227,7 +227,7 @@ async function go(view, targetId = null, specificTabId = null) {
         const buildFilterUI = (grp) => `
             <div style="display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div class="filter-box inc">
-                    <h5 class="filter-title">✅ Group ${grp.toUpperCase()} 포함 기준 (Target)</h5>
+                    <h5 class="filter-title">Group ${grp.toUpperCase()} 포함 기준</h5>
                     <div class="filter-row">
                         <label class="filter-label"><input type="checkbox" id="inc-use-wt-${grp}" onchange="toggleTrendInputs('${grp}')"> 체중</label>
                         <div class="filter-controls">
@@ -274,7 +274,7 @@ async function go(view, targetId = null, specificTabId = null) {
                 </div>
 
                 <div class="filter-box exc">
-                    <h5 class="filter-title">❌ Group ${grp.toUpperCase()} 제외 기준 (배제)</h5>
+                    <h5 class="filter-title">Group ${grp.toUpperCase()} 제외 기준</h5>
                     <div class="filter-row">
                         <label class="filter-label"><input type="checkbox" id="exc-use-wt-${grp}" onchange="toggleTrendInputs('${grp}')"> 체중</label>
                         <div class="filter-controls">
@@ -323,14 +323,14 @@ async function go(view, targetId = null, specificTabId = null) {
 
         main.innerHTML = `
         <div class="card">
-            <h3 style="margin:0 0 20px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">조건 분석 (다중 복합 필터)</h3>
+            <h3 style="margin:0 0 20px 0; border-bottom:1px solid var(--ink); padding-bottom:6px;">조건 분석 (다중 복합 필터)</h3>
             <div class="trend-opt-box">
-                <div style="font-weight:bold; color:var(--ink); margin-bottom:10px; border-bottom:2px solid var(--ink); padding-bottom:5px;">1. 코호트 선택</div>
+                <div style="font-weight:bold; color:var(--ink); margin-bottom:10px; border-bottom:1px solid var(--ink); padding-bottom:5px;">1. 코호트 선택</div>
                 <div id="trend-cohort-list" style="display:flex; flex-wrap:wrap; gap:15px; margin-bottom:15px;">로딩 중...</div>
             </div>
 
             <div class="trend-opt-box" style="padding-bottom:10px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--ink); padding-bottom:15px; margin-bottom:15px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:15px; margin-bottom:15px;">
                     <div style="font-weight:bold; color:var(--ink); font-size:1.05rem;">2. 분류 기준 설정</div>
 
                     <div style="display:flex; gap:20px; background:var(--paper); border:1px solid var(--rule); padding:8px 15px; border-radius:2px;">
@@ -349,7 +349,7 @@ async function go(view, targetId = null, specificTabId = null) {
                 </div>
 
                 <div id="trend-tabs" style="display:flex; gap:10px; margin-bottom: 20px;">
-                    <button id="trend-tab-btn-a" onclick="switchTrendTab('a')" style="flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:2px solid var(--ink); background:var(--stock-blue-soft); color:var(--ink); border-radius:2px; cursor:pointer; transition:0.2s;">Group A 조건 세팅</button>
+                    <button id="trend-tab-btn-a" onclick="switchTrendTab('a')" style="flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px solid var(--ink); background:var(--stock-blue-soft); color:var(--ink); border-radius:2px; cursor:pointer; transition:0.2s;">Group A 조건 세팅</button>
                     <button id="trend-tab-btn-b" onclick="switchTrendTab('b')" style="flex:1; padding:12px; font-size:1.05rem; font-weight:bold; border:1px dashed var(--rule); background:var(--paper); color:var(--ink-soft); border-radius:2px; cursor:pointer; transition:0.2s; display:none;">Group B 조건 세팅</button>
                 </div>
 
@@ -551,7 +551,7 @@ async function go(view, targetId = null, specificTabId = null) {
     if (view === 'compare') {
         main.innerHTML = `
         <div class="card">
-            <h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">코호트 비교</h3>
+            <h3 style="margin:0 0 14px 0; border-bottom:1px solid var(--ink); padding-bottom:6px;">코호트 비교</h3>
             <div class="tab-container">
                 <div id="cp-tab-ind" class="tab active" onclick="switchCompTab('ind')">개별 비교</div>
                 <div id="cp-tab-grp" class="tab" onclick="switchCompTab('grp')">그룹 비교</div>
@@ -565,15 +565,15 @@ async function go(view, targetId = null, specificTabId = null) {
             <div id="cp-ui-grp" style="display:none;">
                 <div style="display:flex; gap:10px; margin-bottom:15px; flex-wrap:wrap;">
                     <div style="flex:1; min-width:200px; border:1px solid var(--rule); padding:10px; border-radius:2px; background:var(--paper);">
-                        <div style="font-weight:bold; color:var(--ink); border-bottom:2px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group A</div>
+                        <div style="font-weight:bold; color:var(--ink); border-bottom:1px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group A</div>
                         <div id="grp-list-a" style="max-height:150px; overflow-y:auto;"></div>
                     </div>
                     <div style="flex:1; min-width:200px; border:1px solid var(--rule); padding:10px; border-radius:2px; background:var(--paper);">
-                        <div style="font-weight:bold; color:var(--ink); border-bottom:2px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group B</div>
+                        <div style="font-weight:bold; color:var(--ink); border-bottom:1px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group B</div>
                         <div id="grp-list-b" style="max-height:150px; overflow-y:auto;"></div>
                     </div>
                     <div style="flex:1; min-width:200px; border:1px solid var(--rule); padding:10px; border-radius:2px; background:var(--paper);">
-                        <div style="font-weight:bold; color:var(--ink); border-bottom:2px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group C (Optional)</div>
+                        <div style="font-weight:bold; color:var(--ink); border-bottom:1px solid var(--ink); margin-bottom:5px; padding-bottom:5px;">Group C (Optional)</div>
                         <div id="grp-list-c" style="max-height:150px; overflow-y:auto;"></div>
                     </div>
                 </div>

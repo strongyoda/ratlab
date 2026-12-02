@@ -469,8 +469,8 @@ th { background: #F1EEE4; border-bottom: 2px solid var(--ink); font-weight: 700;
     font-size: 1.05rem;
     font-weight: 800;
 }
-.filter-box.inc .filter-title { color: var(--ink); border-bottom: 3px double var(--ink); }
-.filter-box.exc .filter-title { color: #7C2A30; border-bottom: 3px double #7C2A30; }
+.filter-box.inc .filter-title { color: var(--ink); border-bottom: 1px solid var(--ink); }
+.filter-box.exc .filter-title { color: #7C2A30; border-bottom: 1px solid #7C2A30; }
 
 .filter-row {
     display: flex;
@@ -716,3 +716,28 @@ th { background: #F1EEE4; border-bottom: 2px solid var(--ink); font-weight: 700;
     padding: 6px 10px; border-radius: 2px; cursor: pointer; white-space: nowrap; }
 .ch-secnav-btn:hover { background: var(--sheet); color: var(--ink); }
 .ch-secnav-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* ── 비교 대상 겹쳐 보기 (코호트 비교 · 그룹 비교 · 조건분석, 2026-12-02) ── */
+.ce-ov { margin-bottom: 18px; }
+.ce-ov-title { margin: 0 0 4px; color: var(--ink); border-bottom: 1px solid var(--ink); padding-bottom: 6px; }
+.ce-ov-note { margin: 6px 0 12px; font-size: 0.8rem; color: var(--ink-soft); line-height: 1.5; }
+.ce-ov-tablewrap { overflow-x: auto; margin-bottom: 14px; }
+.ce-ov-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.ce-ov-table th, .ce-ov-table td { border: none; border-bottom: 1px solid var(--rule); background: none; padding: 6px 8px; text-align: right; white-space: nowrap; }
+.ce-ov-table th { font-size: 0.76rem; font-weight: 600; color: var(--ink-soft); }
+.ce-ov-table th:first-child, .ce-ov-table td:first-child { text-align: left; }
+.ce-ov-table td:nth-child(4) { white-space: normal; min-width: 140px; }
+.ce-ov-name { font-weight: 600; color: var(--ink); }
+.ce-ov-key { display: inline-block; width: 10px; height: 10px; margin-right: 7px; vertical-align: -1px; }
+.ce-ov-sub { font-size: 0.76rem; color: var(--ink-soft); font-family: var(--font-ui); }
+.ce-ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.ce-ov-chart { height: 280px; position: relative; }
+.ce-ov-empty { color: var(--ink-soft); padding-top: 40px; text-align: center; font-size: 0.85rem; }
+
+/* 분석 · 비교 설정판의 체크박스 · 라디오 — 전역 input { width:100% } 가 체크박스에도 걸려
+   상자가 라벨 칸을 다 차지하고 글자가 한 자씩 세로로 밀렸다(「체/중」). 이 설정판들에서만 원래 크기로 되돌린다. */
+.trend-opt-box input[type="checkbox"], .trend-opt-box input[type="radio"],
+.cohort-wrapper input[type="checkbox"], #cp-ui-grp input[type="checkbox"], #bat-list input[type="checkbox"] {
+    width: auto; padding: 0; flex: 0 0 auto;
+}
+.filter-controls select, .filter-controls input[type="number"] { width: auto; }
