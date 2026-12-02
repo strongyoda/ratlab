@@ -537,7 +537,7 @@ async function go(view, targetId = null, specificTabId = null) {
     if(view === 'cohort') {
         main.innerHTML = `
         <div class="card">
-            <h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">코호트 분석 (통합 보기)</h3>
+            <h3 style="margin:0 0 14px 0; border-bottom:1px solid var(--ink); padding-bottom:6px;">코호트 분석 (통합 보기)</h3>
             <div id="co-check-list" style="display:flex; flex-wrap:wrap; gap:15px; margin-bottom:15px; padding:15px; background:var(--paper); border-radius:2px; border:1px solid var(--rule); max-height:150px; overflow-y:auto;">로딩 중...</div>
 
             <button class="btn btn-blue" onclick="loadCohortDetail()">분석 시작</button>

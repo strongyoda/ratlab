@@ -22,13 +22,13 @@ let iaCageSel = null; // 지금 보고 있는 케이지 — 코호트를 다시 
 async function renderIntakeView(main) {
     main.innerHTML = `
     <div class="card">
-        <h3 style="margin:0 0 12px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">섭취량 · 투여량</h3>
+        <h3 style="margin:0 0 12px 0; border-bottom:1px solid var(--ink); padding-bottom:6px;">섭취량 · 투여량</h3>
         <div style="font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px;">
             물통을 여러 마리가 나눠 쓰므로 <b>케이지가 측정 단위</b>입니다.
             개체별 값은 추정치이고, 통계는 케이지 수를 n으로 씁니다.
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label style="font-weight:bold; color:var(--navy);">코호트</label>
+            <label for="ia-cohort-sel" style="font-weight:bold; color:var(--ink);">코호트</label>
             <select id="ia-cohort-sel" style="width:auto; min-width:130px; padding:8px; border-radius:2px; border:1px solid #C9C5B8;">
                 <option>로딩 중...</option>
             </select>
@@ -73,12 +73,13 @@ async function iaLoad() {
         const cohortRats = rats.filter(r => String(r.cohort) === String(iaCohort));
         iaRats = cohortRats;
         iaWeights = {};
-        const measSnap = await db.collection('measurements').where('date', '>=', '2000-01-01').get();
-        measSnap.forEach(d => {
-            const v = d.data();
-            if (!v.weight || !cohortRats.some(r => r.ratId === v.ratId)) return;
-            (iaWeights[v.ratId] = iaWeights[v.ratId] || []).push({ date: v.date, weight: Number(v.weight) });
-        });
+        // 이 코호트 개체의 측정만 읽는다 (2026-12-02). 예전엔 measurements 전체(모든 코호트 · 모든 날짜)를
+        // 읽은 뒤 거르느라, 화면을 열 때마다 DB 전체 측정 문서 수만큼 읽기 과금이 났다.
+        const measByRat = await chFetchMeasByRatIds(cohortRats.map(r => r.ratId));
+        Object.entries(measByRat).forEach(([rid, list]) => list.forEach(v => {
+            if (!v.weight) return;
+            (iaWeights[rid] = iaWeights[rid] || []).push({ date: v.date, weight: Number(v.weight) });
+        }));
 
         iaRender();
     } catch (e) {
@@ -106,6 +107,17 @@ function iaGroupOf(row) {
     return '미지정';
 }
 
+// 군 색은 코호트 설정에서 — 대시보드 · 코호트 분석 그래프와 같은 색 (DESIGN.md Charts)
+const IA_FALLBACK = ['#00697a', '#b8860b', '#7b5aa6', '#c0504d', '#4a7c59'];
+function iaGroupColor(key) {
+    const gs = (iaConfig && iaConfig.groups) || [];
+    const g = gs.find(x => x.key === key);
+    if (g && g.color) return g.color;
+    const i = Math.max(0, gs.findIndex(x => x.key === key));
+    return IA_FALLBACK[i % IA_FALLBACK.length];
+}
+const iaKey = g => `<span class="ia-key" style="background:${iaGroupColor(g)}"></span>`;
+
 function iaGroupName(key) {
     if (iaConfig && iaConfig.groups) {
         const g = iaConfig.groups.find(x => x.key === key);
@@ -123,6 +135,13 @@ function iaStat(arr) {
     return { mean: m, sd: Math.sqrt(v), n: arr.length };
 }
 const iaFmt = (s, d = 1) => s ? `${s.mean.toFixed(d)} ± ${s.sd.toFixed(d)}` : '-';
+// 표 칸: 케이지 하나뿐이면 「± 0」 대신 값만, 일부 케이지만 값이 있으면 n을 적는다
+// (C14 G3 메트포민이 케이지 3개 중 1개만 값이 있는데 「201 ± 0」으로 보였다, 2026-12-02)
+function iaCell(st, d, nCages) {
+    if (!st) return '-';
+    const n = st.n < nCages ? ` <span class="ia-n">n=${st.n}</span>` : '';
+    return (st.n === 1 ? st.mean.toFixed(d) : iaFmt(st, d)) + n;
+}
 
 // 이 구간에 실제로 들어간 메트포민 (mg/kg/day). 투약 전이거나 계산 불가면 null.
 // iaRender가 붙여둔 __conc(구간 시작 시점의 물통 농도)를 쓴다.
@@ -235,20 +254,24 @@ function iaRender() {
         return iaStat(vals);
     };
 
-    const rowsHtml = groupKeys.map(g => {
+    // 값이 하나도 없는 열(C14엔 NaCl이 없을 수 있다 등)은 아예 그리지 않는다
+    const stats = groupKeys.map(g => {
         const cages = byGroup[g];
-        const nCages = Object.keys(cages).length;
-        const w = cageMean(cages, 'water'), f = cageMean(cages, 'food');
-        const m = cageMean(cages, 'met'), b = cageMean(cages, 'bapn'), s = cageMean(cages, 'nacl');
-        return `<tr>
-            <td style="padding:8px; font-weight:bold;">${iaGroupName(g)}<br><span style="font-size:0.75rem; color:var(--ink-soft);">${g} · 케이지 ${nCages}개</span></td>
-            <td style="padding:8px; text-align:center;">${iaFmt(w, 0)}</td>
-            <td style="padding:8px; text-align:center;">${iaFmt(f, 1)}</td>
-            <td style="padding:8px; text-align:center; color:var(--ink-blue); font-weight:bold;">${m ? iaFmt(m, 0) : '-'}</td>
-            <td style="padding:8px; text-align:center;">${b ? iaFmt(b, 1) : '-'}</td>
-            <td style="padding:8px; text-align:center;">${s ? iaFmt(s, 0) : '-'}</td>
-        </tr>`;
-    }).join('');
+        return { g, nCages: Object.keys(cages).length, w: cageMean(cages, 'water'), f: cageMean(cages, 'food'),
+                 m: cageMean(cages, 'met'), b: cageMean(cages, 'bapn'), s: cageMean(cages, 'nacl') };
+    });
+    const COLS = [
+        { k: 'w', name: '물', unit: 'mL/마리·일', d: 0 },
+        { k: 'f', name: '사료', unit: 'g/마리·일', d: 1 },
+        { k: 'm', name: 'Metformin', unit: 'mg/kg·일', d: 0 },
+        { k: 'b', name: 'BAPN', unit: 'mg/kg·일 (free base)', d: 1 },
+        { k: 's', name: 'NaCl', unit: 'mg/kg·일', d: 0 }
+    ].filter(c => stats.some(x => x[c.k]));
+    const headHtml = `<th>군</th>` + COLS.map(c => `<th>${c.name}<span class="ia-unit">${c.unit}</span></th>`).join('');
+    const rowsHtml = stats.map(x => `<tr>
+            <td>${iaKey(x.g)}<b>${iaGroupName(x.g)}</b><span class="ia-sub">${x.g} · 케이지 ${x.nCages}</span></td>
+            ${COLS.map(c => `<td class="mono">${iaCell(x[c.k], c.d, x.nCages)}</td>`).join('')}
+        </tr>`).join('');
 
     // 목표 대비 도달률 — 물 투약 규칙이 군마다 따로 있으므로(C14 G2 메트포민 · G3 고염식 중단 + 메트포민)
     // 규칙 하나만 찾으면 나머지 군의 도달률이 표시되지 않는다. 군별로 규칙을 매칭한다.
@@ -263,60 +286,36 @@ function iaRender() {
             if (!m) return null;
             const pct = (m.mean / Number(rule.value)) * 100;
             const off = Math.abs(pct - 100) > 15;
-            return `<div style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #eee;">
-                <span>${iaGroupName(g)}</span>
-                <span><b style="color:${off ? 'var(--red)' : 'var(--approve)'};">${m.mean.toFixed(0)}</b>
-                <span style="color:var(--ink-soft);"> / 목표 ${rule.value} mg/kg/day (${pct.toFixed(0)}%)</span></span>
+            return `<div class="ia-hit">
+                <span>${iaKey(g)}${iaGroupName(g)}</span>
+                <span><b class="mono" style="color:${off ? 'var(--red)' : 'var(--ink)'};">${m.mean.toFixed(0)}</b>
+                <span class="ia-sub-inline"> / 목표 ${rule.value} mg/kg·일 · <span class="mono">${pct.toFixed(0)}%</span></span></span>
             </div>`;
         }).filter(Boolean).join('');
         if (parts) achievedHtml = `
         <div class="card">
-            <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">${waterRules[0].substance} 목표 대비 실제 도달</h4>
+            <h4 class="ia-title">${waterRules[0].substance} 목표 대비 실제 도달</h4>
             ${parts}
-            <div style="font-size:0.78rem; color:var(--ink-soft); margin-top:8px;">
-                실제 마신 물의 양으로 역산한 값입니다. 목표에서 15% 이상 벗어나면 빨갛게 표시됩니다.
-            </div>
-            <div style="height:230px; margin-top:14px;"><canvas id="ia-met-chart"></canvas></div>
-            <div style="font-size:0.76rem; color:var(--ink-soft); margin-top:6px;">
-                선은 군의 케이지 평균, 옅은 띠는 그날 케이지들의 최소~최대입니다.
-                띠가 넓으면 같은 군 안에서도 케이지마다 들어간 양이 달랐다는 뜻입니다.
-            </div>
+            <p class="ia-note">마신 물의 양으로 역산한 일수 가중 평균. 목표에서 15% 넘게 벗어나면 빨강.</p>
+            <div style="height:230px; margin-top:10px;"><canvas id="ia-met-chart"></canvas></div>
+            <p class="ia-note">선은 군의 케이지 평균, 옅은 띠는 그날 케이지들의 최소~최대(넓으면 케이지마다 들어간 양이 달랐다는 뜻).</p>
         </div>`;
     }
 
     body.innerHTML = `
     <div class="card">
-        <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">군별 요약</h4>
+        <h4 class="ia-title">군별 요약</h4>
         <div style="overflow-x:auto;">
-        <table style="width:100%; border-collapse:collapse; font-size:0.88rem;">
-            <thead><tr style="">
-                <th style="padding:8px; text-align:left;">군</th>
-                <th style="padding:8px;">물<br><span style="font-weight:normal; font-size:0.75rem;">mL/day/마리</span></th>
-                <th style="padding:8px;">사료<br><span style="font-weight:normal; font-size:0.75rem;">g/day/마리</span></th>
-                <th style="padding:8px;">Metformin<br><span style="font-weight:normal; font-size:0.75rem;">mg/kg/day</span></th>
-                <th style="padding:8px;">BAPN<br><span style="font-weight:normal; font-size:0.75rem;">mg/kg/day (free base)</span></th>
-                <th style="padding:8px;">NaCl<br><span style="font-weight:normal; font-size:0.75rem;">mg/kg/day</span></th>
-            </tr></thead>
+        <table class="ia-table">
+            <thead><tr>${headHtml}</tr></thead>
             <tbody>${rowsHtml}</tbody>
         </table>
         </div>
-        <div style="font-size:0.78rem; color:var(--ink-soft); margin-top:10px;">
-            평균 ± 표준편차 · <b>n = 케이지 수</b> (케이지별 평균을 낸 뒤 군 통계)
-        </div>
+        <p class="ia-note">평균 ± 표준편차, n = 케이지 수(케이지별 평균을 낸 뒤 군 통계).
+            구간 ${iaRows.length}개 중 <span class="mono">${usable.length}</span>개 사용${excluded ? ` · <span class="mono">${excluded}</span>개 제외 (${iaExcludeReasons()})` : ''}.</p>
     </div>
 
     ${achievedHtml}
-
-    <div class="card">
-        <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">구간 사용 현황</h4>
-        <div style="font-size:0.88rem;">
-            전체 ${iaRows.length}구간 중 <b style="color:var(--approve);">${usable.length}구간 사용</b>,
-            <b style="color:var(--red);">${excluded}구간 제외</b>
-        </div>
-        ${excluded ? `<div style="margin-top:8px; font-size:0.82rem; color:var(--ink-soft);">
-            제외 사유: ${iaExcludeReasons()}
-        </div>` : ''}
-    </div>
 
     ${iaCageTable(usable)}`;
 
@@ -328,8 +327,10 @@ function iaRender() {
 // ---------- 메트포민(물 투약) 그래프 ----------
 // 물·사료와 같은 그림에 겹치면 세로축이 셋이 되어 못 읽는다.
 // 그래서 군 단위는 이 카드에, 케이지 단위는 케이지 그래프 아래에 따로 그린다.
-const IA_MET_COLORS = ['#00697a', '#b8860b', '#7b5aa6', '#c0504d', '#4a7c59'];
 let iaMetChart = null;
+// 가로축 날짜는 월/일만, 눕히지 않고 겹치면 건너뛴다
+const IA_DATE_TICKS = { font: { size: 10 }, maxRotation: 0, autoSkip: true, autoSkipPadding: 10,
+    callback: function (v) { return String(this.getLabelForValue(v)).slice(5).replace('-', '/'); } };
 
 // 이 군에 적용되는 물 투약 규칙
 function iaWaterRuleOf(gkey) {
@@ -361,7 +362,7 @@ function iaDrawMetGroupChart(usable) {
     const datasets = [];
     let target = null;
     groups.forEach((g, i) => {
-        const col = IA_MET_COLORS[i % IA_MET_COLORS.length];
+        const col = iaGroupColor(g);
         const at = d => byGroup[g][d] || null;
         const mean = labels.map(d => { const v = at(d); return v ? v.reduce((a, b) => a + b, 0) / v.length : null; });
         const hi = labels.map(d => { const v = at(d); return v && v.length > 1 ? Math.max(...v) : null; });
@@ -403,7 +404,7 @@ function iaDrawMetGroupChart(usable) {
             scales: {
                 y: { beginAtZero: true, title: { display: true, text: 'mg/kg·일' },
                      grid: { color: '#f0f0f0' } },
-                x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                x: { grid: { display: false }, ticks: IA_DATE_TICKS }
             }
         }
     });
@@ -468,6 +469,10 @@ function iaCageTable(usable) {
         const list = byCage[c];
         const g = iaGroupOf(list[list.length - 1]);   // 가장 최근 기록의 군 — 첫 기록은 C14에서 배정 전 G0다 (2026-10-26)
         const doses = list.map(iaMetDose).filter(v => v !== null);   // list는 시간순 → 마지막이 최근
+        // 누적 평균 = 일수 가중(평일 1일 · 주말 3일) — 군별 요약표 · 아래 그래프의 붉은 선과 같은 값.
+        // 예전 패널은 구간 단순 평균이라 같은 케이지가 표(201)와 패널(212)에서 다르게 나왔다.
+        let mS = 0, mD = 0;
+        list.forEach(r => { const md = iaMetDose(r), dd = r.animalDays / (r.ratCount || 1); if (md !== null && dd > 0) { mS += md * dd; mD += dd; } });
         // '최근'은 마지막 계산 가능 구간 하나다. 며칠짜리인지 화면만 봐서는 알 수 없어
         // (주말이면 3일 치) 구간의 끝 날짜를 같이 적는다.
         let latestRow = null;
@@ -478,7 +483,7 @@ function iaCageTable(usable) {
             g, n: list.length,
             w: iaStat(list.map(r => r.waterPerCapita)),
             f: iaStat(list.map(r => r.foodPerCapita).filter(v => typeof v === 'number')),
-            m: iaStat(doses), nDose: doses.length,
+            m: iaStat(doses), mCum: mD > 0 ? mS / mD : null, nDose: doses.length,
             latest: doses.length ? doses[doses.length - 1] : null,
             latestLabel: latestRow && latestRow.dateStr
                 ? `~${String(latestRow.dateStr).slice(5).replace('-', '/')}` : '최근',
@@ -502,7 +507,7 @@ function iaCageTable(usable) {
 
     return `
     <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <div class="ia-cagehead">
             <h4 style="margin:0; color:var(--ink);">케이지별</h4>
             <div style="display:flex; align-items:center; gap:6px;">
                 <button class="btn-small" onclick="iaStepCage(-1)" aria-label="이전 케이지" style="${quiet}">◀</button>
@@ -529,30 +534,23 @@ function iaSelectCage(cageId) {
     // 평균 ± 표준편차는 초기 사고 구간(과다·미달)이 섞여 폭만 커 보이고,
     // 지금 잘 맞고 있는지는 최근 구간이 말해준다. 그래서 메트포민은 최근값을 크게 보인다.
     const pct = (s.latest !== null && s.rule) ? s.latest / Number(s.rule.value) : null;
-    const cell = (label, big, small, color) => `
-        <div style="flex:1; min-width:130px; background:var(--sheet); border:1px solid var(--rule); border-radius:2px; padding:9px 11px;">
-            <div style="font-size:0.74rem; color:var(--ink-soft);">${label}</div>
-            <div class="mono" style="font-size:1.25rem; font-weight:bold; color:${color};">${big}</div>
-            <div style="font-size:0.72rem; color:var(--ink-soft);">${small}</div>
-        </div>`;
+    // 숫자 상자 네 개 대신 한 줄 기록 (값 · 단위 · 보조) — 그래프가 주인공이다
+    const stat = (label, val, sub, text) => `<div class="ia-stat"><span class="ia-stat-l">${label}</span><span class="${text ? '' : 'mono '}ia-stat-v">${val}</span>${sub ? `<span class="ia-stat-s">${sub}</span>` : ''}</div>`;
+    const off = pct !== null && Math.abs(pct - 1) > 0.15;
     panel.innerHTML = `
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-            ${cell('군', iaGroupName(s.g), `${s.n}구간 기록`, 'var(--ink)')}
-            ${cell('물 mL/day/마리', iaFmt(s.w, 0), '평균 ± 표준편차', 'var(--ink-blue)')}
-            ${cell('사료 g/day/마리', s.f ? iaFmt(s.f, 1) : '-', '평균 ± 표준편차', '#7A5C00')}
-            ${s.latest !== null ? cell(`메트포민 ${s.latestLabel}`,
-                `${s.latest.toFixed(0)}${pct !== null ? ` <span style="font-size:0.85rem; color:${Math.abs(pct - 1) <= 0.15 ? 'var(--approve)' : 'var(--red)'};">(${(pct * 100).toFixed(0)}%)</span>` : ''}`,
-                `mg/kg/day · 평균 ${iaFmt(s.m, 0)} · ${s.nDose}구간`, 'var(--ink)') : ''}
+        <div class="ia-stats">
+            ${stat('군', `${iaKey(s.g)}${iaGroupName(s.g)}`, `${s.n}구간`, true)}
+            ${stat('물 mL/마리·일', iaFmt(s.w, 0), '')}
+            ${stat('사료 g/마리·일', s.f ? iaFmt(s.f, 1) : '-', '')}
+            ${s.latest !== null ? stat(`메트포민 ${s.latestLabel}`,
+                `<span style="color:${off ? 'var(--red)' : 'var(--ink)'}">${s.latest.toFixed(0)}</span>${pct !== null ? ` <span class="ia-stat-s">${(pct * 100).toFixed(0)}%</span>` : ''}`,
+                `mg/kg·일 · 누적 평균 ${s.mCum !== null ? s.mCum.toFixed(0) : '-'} · ${s.nDose}구간`) : ''}
         </div>
         <div style="height:230px;"><canvas id="ia-chart-${c}"></canvas></div>
         <div style="height:175px; margin-top:14px;"><canvas id="ia-chartmet-${c}"></canvas></div>
-        <div style="font-size:0.76rem; color:var(--ink-soft); margin-top:6px;">
-            회색 속빈 점은 계산에서 뺀 구간입니다(선은 그 날을 건너뜁니다). 세로축은 모든 케이지가 같은 눈금이라 그대로 비교됩니다.
-            위 점선은 고염식·BAPN·메트포민이 들어간 날, 아래 점선은 케이지 구성이 바뀐 날입니다.
-            아래 그림은 실제로 들어간 메트포민입니다 — 가로축은 위와 같습니다.
-            <b>붉은 선은 투약 시작 이후의 누적 평균</b>으로, 구간 길이(평일 1일·주말 3일)로 가중해 낸 값입니다.
-            그날 값은 오르내려도 이 선이 목표에 붙으면 받은 총량은 맞은 것입니다.
-        </div>`;
+        <p class="ia-note">속빈 회색 점 = 계산에서 뺀 구간. 세로축은 모든 케이지가 같은 눈금.
+            위 점선 = 고염식 · BAPN · 메트포민 시작 · 전환, 아래 점선 = 케이지 구성 변동.
+            아래 그림의 <b>붉은 선은 투약 시작 이후 누적 평균</b>(일수 가중) — 이 선이 목표에 붙으면 받은 총량이 맞은 것.</p>`;
     iaDrawChart(c);
 }
 
@@ -752,7 +750,7 @@ function iaDrawChart(cageId) {
                 y1: { position: 'right', title: { display: true, text: '사료 g/마리·일' },
                       beginAtZero: true, max: (iaYMax && iaYMax.food) || undefined,
                       grid: { display: false } },
-                x:  { grid: { display: false }, ticks: { font: { size: 10 } } }
+                x:  { grid: { display: false }, ticks: IA_DATE_TICKS }
             }
         }
     });
@@ -835,7 +833,7 @@ function iaDrawCageMetChart(cageId, list, labels, used, events) {
                 y: { beginAtZero: true, title: { display: true, text: '메트포민 mg/kg·일' },
                      max: Math.max((iaYMax && iaYMax.met) || 0, target ? target * 1.3 : 0) || undefined,
                      grid: { color: '#f0f0f0' } },
-                x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                x: { grid: { display: false }, ticks: IA_DATE_TICKS }
             }
         }
     });

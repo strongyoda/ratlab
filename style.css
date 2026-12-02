@@ -741,3 +741,24 @@ th { background: #F1EEE4; border-bottom: 2px solid var(--ink); font-weight: 700;
     width: auto; padding: 0; flex: 0 0 auto;
 }
 .filter-controls select, .filter-controls input[type="number"] { width: auto; }
+
+/* ── 섭취량 · 투여량 화면 (2026-12-02 덜어내기) ── */
+.ia-title { margin: 0 0 10px; color: var(--ink); border-bottom: 1px solid var(--ink); padding-bottom: 6px; }
+.ia-note { margin: 8px 0 0; font-size: 0.78rem; color: var(--ink-soft); line-height: 1.55; }
+.ia-key { display: inline-block; width: 10px; height: 10px; margin-right: 7px; vertical-align: -1px; }
+.ia-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.ia-table th, .ia-table td { border: none; border-bottom: 1px solid var(--rule); background: none; padding: 7px 8px; text-align: right; white-space: nowrap; }
+.ia-table th { font-size: 0.78rem; font-weight: 600; color: var(--ink); vertical-align: bottom; }
+.ia-table th:first-child, .ia-table td:first-child { text-align: left; }
+.ia-unit { display: block; font-weight: 400; font-size: 0.7rem; color: var(--ink-soft); }
+.ia-sub { display: block; margin-left: 17px; font-size: 0.72rem; color: var(--ink-soft); }
+.ia-hit { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 0.9rem; }
+.ia-sub-inline { color: var(--ink-soft); font-size: 0.82rem; }
+.ia-cagehead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+.ia-stats { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-bottom: 12px; }
+.ia-stat { display: flex; flex-direction: column; min-width: 0; }
+.ia-stat-l { font-size: 0.72rem; color: var(--ink-soft); }
+.ia-stat-v { font-size: 1.05rem; font-weight: 600; color: var(--ink); }
+.ia-stat-s { font-size: 0.72rem; color: var(--ink-soft); font-family: var(--font-ui); font-weight: 400; }
+.ia-n { font-size: 0.7rem; color: var(--ink-soft); font-family: var(--font-ui); }
+.ia-table th:first-child, .ia-table td:first-child { position: sticky; left: 0; background: var(--sheet); z-index: 1; }
