@@ -1920,7 +1920,8 @@ window.saveSimpleCod = async function() {
     if (deathDateEl && deathDateEl.value) {
         // 케이지에 살아 있는 개체의 사망은 여기서 저장하지 않는다 — 케이지별 입력으로 (global.js deathBlocked)
         const cur = await db.collection("rats").doc(activeCodRatId).get();
-        if (cur.exists && cur.data().status !== '사망' && await deathBlocked(cur.data().ratId)) {
+        // 사망일을 넘기면 그날 라운드 뒤에 죽은 개체는 여기서 받는다 (global.js deathBlocked 예외)
+        if (cur.exists && cur.data().status !== '사망' && await deathBlocked(cur.data().ratId, deathDateEl.value)) {
             document.getElementById('simple-cod-modal').style.display = 'none';   // 케이지 입력으로 넘어갔으니 창은 닫는다
             return;
         }

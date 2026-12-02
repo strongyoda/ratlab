@@ -1109,7 +1109,10 @@ const wfDow = ['일', '월', '화', '수', '목', '금', '토'];
 // 개체의 사망을 저장하려 하면 막고 그 케이지 입력으로 보낸다. 소급 입력은 현실적으로 불가능하다
 // (파일럿 02G0 10/2 · 06G0 9/29가 이 길로 마지막 잔량을 잃었다, 2026-10-19).
 // 이미 사망 상태(정정)거나 케이지 배정이 없는 개체는 막지 않는다. true = 막았음 → 호출자는 저장을 중단.
-async function deathBlocked(ratId) {
+// 예외 — 라운드 뒤 사망 (2026-12-02 사용자, C1439G0 BP 중 사망): 사망일에 그 케이지 라운드가 이미 저장돼 있고
+// 그 기록에 이 개체가 살아 있는 것으로 들어 있으면 마지막 구간은 이미 남았다. 그때는 deathDate 를 넘긴 호출자
+// (개체 상세 사인 창 · 상태&체중 — 둘 다 재실을 닫고 lastAliveDate 를 남긴다)에서 사망을 받는다.
+async function deathBlocked(ratId, deathDate) {
     if (!ratId) return false;
     const hs = await db.collection('ratHousing').where('ratId', '==', ratId).where('to', '==', null).get();
     if (hs.empty) return false;
@@ -1121,6 +1124,19 @@ async function deathBlocked(ratId) {
     }
     const cg = await db.collection('cages').doc(String(h.cageId)).get();
     const number = cg.exists ? cg.data().number : h.cageId;
+    const dd = String(deathDate || '').slice(0, 10);
+    if (dd) {
+        const fs = await db.collection('cageFeeding').where('dateStr', '==', dd).get();
+        let row = null;
+        fs.forEach(d => { const v = d.data(); if (String(v.cageId) === String(h.cageId)) row = v; });
+        if (row && (row.ratIds || []).includes(ratId) && !(row.flags || []).includes('사망발생')) {
+            const at = row.at && row.at.toDate
+                ? row.at.toDate().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '시각 모름';
+            if (confirm(`${number}번 케이지는 ${dd} ${at} 라운드가 이미 저장돼 있고, ${ratId}은(는) 그때 살아 있었습니다.\n\n` +
+                `라운드 뒤에 죽은 것이면 여기서 사망을 저장합니다 — 라운드 기록은 그대로 두고, 재실을 닫고, 마지막 생존 확인일은 ${dd}로 남깁니다.\n\n` +
+                `라운드 때 이미 죽어 있었으면 「취소」하고 케이지별 입력에서 저장하세요.`)) return false;
+        }
+    }
     const ok = confirm(`${ratId}은(는) ${number}번 케이지에 살아 있는 개체입니다.\n\n` +
         `사망은 「케이지별 입력」에서 물·사료 잔량, 체중과 함께 저장합니다 — 그래야 마지막 구간이 남고 재실이 제때 닫힙니다. ` +
         `여기서는 저장하지 않습니다.\n\n${number}번 케이지 입력을 지금 열까요?`);
@@ -1237,6 +1253,8 @@ function makeVolume(needCc) {
 //  같이 남겨 분석에서는 [마지막 생존 확인 ~ 발견] 구간(또는 중간값)으로 다룬다.
 //  증거: 체중(>0) · 상태 점수(>0) · 그 개체가 든 케이지 급여 기록. 모두 사망일 '전날까지'만 —
 //  사망 당일 기록은 사체 무게일 수도 있고(C1321 사례), 급여 행은 죽은 개체도 ratIds에 들어간다.
+//  예외: 사망 당일 급여 행에 「사망발생」이 없으면 라운드 때 살아 있다가 그 뒤에 죽은 것이다
+//  (케이지별 입력에서 사망을 같이 저장하면 그 행에 반드시 붙는다) → 사망일 당일이 마지막 생존 확인일 (2026-12-02).
 // ============================================================
 async function lastAliveDateFor(ratId, deathDate) {
     const d = String(deathDate || '').slice(0, 10);
@@ -1250,7 +1268,12 @@ async function lastAliveDateFor(ratId, deathDate) {
     ]);
     ms.forEach(x => { const v = x.data(); if (Number(v.weight) > 0) take(v.date); });
     ls.forEach(x => { const v = x.data(); if (Number(v.totalScore) > 0) take(v.date); });
-    fs.forEach(x => take(x.data().dateStr));
+    fs.forEach(x => {
+        const v = x.data();
+        // 10/19 전(파일럿)은 다른 화면에서도 사망을 저장해 그날 행에 표시가 없을 수 있어 예외를 안 쓴다
+        if (String(v.dateStr || '').slice(0, 10) === d && d >= '2026-10-19' && !(v.flags || []).includes('사망발생')) best = d;
+        else take(v.dateStr);
+    });
     return best;
 }
 

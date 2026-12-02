@@ -123,7 +123,7 @@ async function saveDaily() {
         return;
     }
     // 케이지에 살아 있는 개체의 사망은 여기서 저장하지 않는다 — 케이지별 입력으로 (global.js deathBlocked)
-    if (dead && await deathBlocked(id)) return;
+    if (dead && await deathBlocked(id, date)) return;   // 그날 라운드 뒤 사망이면 통과 (global.js)
     if (dead && await deathBlockedRecentMove(id)) return;   // 옮기다 만 개체도 (위 함수)
 
     try {

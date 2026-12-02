@@ -2607,6 +2607,19 @@ async function ciSave() {
             const exAt = ex.at && ex.at.toDate
                 ? ex.at.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '시각 모름';
             const v = x => (x === null || x === undefined || x === '') ? '-' : x;
+            // 라운드를 저장한 뒤 죽은 개체(BP 중 사망 등)를 여기서 다시 저장하면 라운드 기록의 시각이 사망 시각으로 바뀌고
+            // 「사망발생」이 붙어 살아 있던 구간이 통계에서 빠진다 (2026-12-02 C1439G0). 그런 사망은 개체 상세에서 저장한다.
+            const deadNow = Object.entries(ciForm.rats || {}).filter(([, f]) => f.dead).map(([id]) => id)
+                .filter(id => (ex.ratIds || []).includes(id));
+            if (deadNow.length && !(ex.flags || []).includes('사망발생')) {
+                if (confirm(`${deadNow.join(', ')}은(는) ${exAt}에 저장한 라운드 기록에 살아 있는 것으로 들어 있습니다.\n\n` +
+                    `라운드 뒤에 죽었으면 「확인」 — 라운드 기록은 그대로 두고 개체 상세를 엽니다. 초록 「생존」 버튼을 눌러 사망일과 사인을 저장하세요.\n\n` +
+                    `라운드 때 이미 죽어 있었으면 「취소」 — 이 화면에서 덮어써 사망을 저장합니다.`)) {
+                    ciDraftClear();
+                    if (typeof wfOpenDetail === 'function') wfOpenDetail(deadNow[0]);
+                    return;
+                }
+            }
             if (!confirm(`${savingNumber}번은 ${dateStr === getTodayStr() ? '오늘' : dateStr} 이미 입력했습니다.\n\n` +
                 `기존 기록 · ${ex.by || '입력자 모름'} · ${exAt}\n` +
                 `  잔량  물 ${v(ex.waterRemaining)} g / 사료 ${v(ex.foodRemaining)} g\n` +
