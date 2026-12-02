@@ -251,7 +251,7 @@ async function coRenderExposure(boxId, rats, sfx) {
 }
 
 function ceHtml(sfx, groups, gInfo, bapnAll, naclAll, metAll, ratRows) {
-    const h4 = t => `<h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">${t}</h4>`;
+    const h4 = t => `<h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">${t}</h4>`;
     const fmt = (s, d = 0) => s ? `${s.mean.toFixed(d)} ± ${s.sd.toFixed(d)}` : '-';
     // 사료 기록이 없는 군(BAPN을 안 먹는 연습군 등)은 교란 표에서 뺀다.
     // 비교 기준 = 기록이 있는 군 중 메트포민이 없는 군, 없으면 기록이 있는 첫 군
@@ -335,7 +335,7 @@ function ceHtml(sfx, groups, gInfo, bapnAll, naclAll, metAll, ratRows) {
     </div>` : ''}
 
     <div class="card" data-sec="ce-rats">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:10px;">
             <h4 style="margin:0; color:var(--ink);">개체별 노출</h4>
             <button class="btn-small btn-blue" onclick="ceDownloadCsv('${sfx}')">CSV 받기</button>
         </div>
@@ -455,7 +455,7 @@ function ceDailyHtml(sfx, daily) {
         .map(([c, g]) => `C${c} OVX → 결찰 ${g.ovx}일${g.real ? '' : '(기본값)'}`).join(' · ');
     return `
     <div class="card" data-sec="ce-daily">
-        <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">물 · 사료 섭취 추이</h4>
+        <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">물 · 사료 섭취 추이</h4>
         <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:8px;">
             결찰일 기준 일(POD, 결찰 전은 음수) · 선은 케이지 평균, 옅은 띠는 ± 표준오차 · n = 케이지 수.
             세로선은 코호트 설정의 처치 시점(OVX · 고염식 · 결찰 · BAPN · 사료 전환 · 투약)입니다. 이상 · 재실변동 · 사망발생 구간은 뺍니다.
@@ -546,7 +546,7 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
         }).join('');
         const th = t => `<th style="padding:6px; text-align:center; font-size:0.78rem;">${t}</th>`;
         wrap.innerHTML = `
-            <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">배치 겹쳐 보기 — 코호트 ${ceEsc(cohort)}</h4>
+            <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">배치 겹쳐 보기 — 코호트 ${ceEsc(cohort)}</h4>
             <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
                 군을 합쳐 배치끼리만 봅니다(배치마다 세 군이 고르게 섞여 있어 처치 효과는 드러나지 않습니다). 가로축은 결찰 기준 일(POD).
                 체중 · 혈압은 마리, 물 · 사료는 케이지가 단위입니다. 선은 평균, 옅은 띠는 ± 표준오차.

@@ -796,7 +796,7 @@ async function loadDetailData(forceId = null) {
             </div>
 
             <div class="card">
-                <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">개체 라이프사이클 타임라인 (주령 기준)</h4>
+                <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">개체 라이프사이클 타임라인 (주령 기준)</h4>
                 <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px; display:flex; gap:12px; flex-wrap:wrap; background:var(--paper); border:1px solid var(--rule); padding:8px; border-radius:2px;">
                     <span>🟩 <b>반입</b></span>
                     <span>🔺 <b style="color:#9C27B0;">OVX</b></span>
@@ -814,7 +814,7 @@ async function loadDetailData(forceId = null) {
 
             <div id="infarct-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center;">
                 <div style="background:var(--sheet); padding:20px; border-radius:2px; width:300px; border:1px solid var(--ink);">
-                    <h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:8px;">Infarction 기록 추가</h4>
+                    <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:8px;">Infarction 기록 추가</h4>
                     <input type="hidden" id="infarct-doc-id">
                     <input type="hidden" id="infarct-mr-idx">
                     <div style="margin-bottom:10px;">
@@ -842,7 +842,7 @@ async function loadDetailData(forceId = null) {
             </div>
 
             <div class="card">
-                <h4 style="color:var(--ink); margin-top:0; border-bottom:3px double var(--ink); padding-bottom:6px;">사진 및 결과 기록</h4>
+                <h4 style="color:var(--ink); margin-top:0; border-bottom:1px solid var(--ink); padding-bottom:6px;">사진 및 결과 기록</h4>
 
                 <div id="photo-dropzone-${docId}"
                         style="border: 2px dashed var(--ink); border-radius: 2px; padding: 20px; text-align: center; background: var(--paper); cursor: pointer; margin-bottom:15px; transition: 0.2s;"
@@ -869,12 +869,12 @@ async function loadDetailData(forceId = null) {
                 </div>
             </div>
 
-            <div class="card"><h4 style="border-bottom:3px double var(--ink); padding-bottom:6px;">데일리</h4><div class="chart-area"><canvas id="dailyChart"></canvas></div>
+            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">데일리</h4><div class="chart-area"><canvas id="dailyChart"></canvas></div>
             <div style="margin-top:10px; text-align:center;"><button class="btn btn-blue btn-small" onclick="toggleDailyLog()">Detail ▼</button></div>
             <div id="daily-detail-table" style="display:none; margin-top:10px;"></div></div>
 
             <div class="card">
-                <h4 style="border-bottom:3px double var(--ink); padding-bottom:6px;">혈압/체중</h4>
+                <h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">혈압/체중</h4>
                 <div style="display:flex; justify-content:center; align-items:center; gap:15px; margin-bottom:10px; background:var(--paper); border:1px solid var(--rule); padding:8px; border-radius:2px;">
                     <label style="cursor:pointer; display:flex; align-items:center; font-weight:bold; color:var(--red);"><input type="checkbox" id="chk-sbp" checked onchange="renderBpChart()" style="margin-right:5px; width:auto; transform:scale(1.2);"> SBP</label>
                     <label style="cursor:pointer; display:flex; align-items:center; font-weight:bold; color:var(--green);"><input type="checkbox" id="chk-wt" checked onchange="renderBpChart()" style="margin-right:5px; width:auto; transform:scale(1.2);"> Weight</label>
@@ -885,12 +885,12 @@ async function loadDetailData(forceId = null) {
             </div>
 
             <div class="card" id="rd-intake-card">
-                <h4 style="border-bottom:3px double var(--ink); padding-bottom:6px;">음수 · 사료 섭취</h4>
+                <h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">음수 · 사료 섭취</h4>
                 <div id="rd-intake-body" style="color:var(--ink-soft); font-size:0.85rem;">불러오는 중...</div>
             </div>
 
-            <div class="card"><h4 style="border-bottom:3px double var(--ink); padding-bottom:6px;">투약 이력</h4><div id="dose-logs"></div></div>
-            <div class="card"><h4 style="border-bottom:3px double var(--ink); padding-bottom:6px;">기록 로그</h4><div id="rec-logs"></div></div>`
+            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">투약 이력</h4><div id="dose-logs"></div></div>
+            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">기록 로그</h4><div id="rec-logs"></div></div>`
             + rdSaveBarHtml();
 
         // 항목별 저장 버튼 대신, 고친 것을 모아뒀다가 한 번에 저장한다
@@ -1177,6 +1177,100 @@ function chMakeChart(id, cfg) {
         clearTimeout(window.__compSyncTimer); window.__compSyncTimer = setTimeout(compAlign, 250);
     }
     return c;
+}
+
+// ── 체중 · 혈압 그래프의 군 구분 (2026-12-02) ──
+// 예전에는 고른 군을 전부 한 평균선으로 합쳐 그려서, 섭취 그래프는 군별인데 체중·혈압만 군 차이가 안 보였다.
+// 군 이름·색은 코호트 설정(cohort_exposure.js 의 gInfo)과 같은 규칙으로 정한다 — 화면마다 G2가 다른 색이면 안 된다.
+const chGk = r => `${r.cohort}||G${String(r.group || 1).replace(/^G/, '')}`;
+function chGroupInfo(rats, cfgBy) {
+    const cohorts = [...new Set(rats.map(r => String(r.cohort)))];
+    const fallback = ['#00697a', '#b8860b', '#7b5aa6', '#c0504d', '#4a7c59'];
+    const out = {};
+    [...new Set(rats.map(chGk))].sort().forEach((k, i) => {
+        const [c, g] = k.split('||');
+        const def = (((cfgBy || {})[c] || {}).groups || []).find(x => x.key === g) || {};
+        out[k] = { label: (cohorts.length > 1 ? `C${c} ` : '') + (def.name ? `${g} ${def.name}` : g),
+                   color: def.color || fallback[i % fallback.length] };
+    });
+    return out;
+}
+function chAlpha(hex, a) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+// 군마다 평균선 하나 + ± 표준오차 띠 (n = 그 시점에 잰 개체 수)
+function chGroupLineSets(points, gInfo) {
+    const roundX = x => window.isAgeMode ? Math.round(x * 7) / 7 : Math.round(x);
+    const sets = [];
+    Object.keys(gInfo).forEach(k => {
+        const mine = points.filter(p => p.gk === k);
+        if (!mine.length) return;
+        const byX = {};
+        mine.forEach(p => { const x = roundX(p.realX); (byX[x] = byX[x] || []).push(Number(p.y)); });
+        const st = Object.keys(byX).map(Number).sort((a, b) => a - b).map(x => {
+            const v = byX[x], m = v.reduce((a, b) => a + b, 0) / v.length;
+            const sd = v.length > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)) : 0;
+            return { x, m, se: v.length > 1 ? sd / Math.sqrt(v.length) : 0, n: v.length };
+        });
+        const col = gInfo[k].color;
+        if (st.some(s => s.n > 1)) {
+            sets.push({ type: 'line', label: '_hi' + k, _gk: k, _band: true, data: st.map(s => ({ x: s.x, y: +(s.m + s.se).toFixed(1) })),
+                        borderColor: 'transparent', backgroundColor: chAlpha(col, 0.13), pointRadius: 0, pointHitRadius: 0, fill: '+1', tension: 0.15 });
+            sets.push({ type: 'line', label: '_lo' + k, _gk: k, _band: true, data: st.map(s => ({ x: s.x, y: +(s.m - s.se).toFixed(1) })),
+                        borderColor: 'transparent', backgroundColor: 'transparent', pointRadius: 0, pointHitRadius: 0, fill: false, tension: 0.15 });
+        }
+        sets.push({ type: 'line', label: gInfo[k].label, _gk: k, _avg: true, data: st.map(s => ({ x: s.x, y: +s.m.toFixed(1), n: s.n })),
+                    borderColor: col, backgroundColor: col, borderWidth: 2, pointRadius: 2.5, tension: 0.15 });
+    });
+    return sets;
+}
+function chIndivSet(points, gInfo) {
+    return { type: 'scatter', label: 'Individual', data: points, pointRadius: 3, hidden: !isIndividualVisible,
+             backgroundColor: ctx => chAlpha(((gInfo[(ctx.raw || {}).gk]) || {}).color || '#888888', 0.35) };
+}
+// 범례 = 군 이름만(띠·개별점은 뺀다), 누르면 그 군의 선과 띠가 같이 꺼진다
+function chGroupOpts(opts, yTitle) {
+    opts.plugins = opts.plugins || {};
+    opts.plugins.legend = { position: 'top', align: 'start',
+        labels: { boxWidth: 16, boxHeight: 3, font: { size: 11 }, filter: it => !String(it.text).startsWith('_') && it.text !== 'Individual' },
+        onClick: (e, item, legend) => {
+            const ch = legend.chart, k = ch.data.datasets[item.datasetIndex]._gk;
+            const hide = ch.isDatasetVisible(item.datasetIndex);
+            ch.data.datasets.forEach((d, i) => { if (d._gk === k && d.label !== 'Individual') { d.hidden = hide; ch.getDatasetMeta(i).hidden = null; } });
+            ch.update();
+        } };
+    const tt = opts.plugins.tooltip || {};
+    tt.filter = item => !item.dataset._band;
+    tt.callbacks = Object.assign({}, tt.callbacks, {
+        label: ctx => ctx.dataset._avg ? `${ctx.dataset.label}: ${ctx.parsed.y} (n=${ctx.raw.n})` : `${(ctx.raw && ctx.raw.rid) || ''}  ${ctx.parsed.y}`
+    });
+    opts.plugins.tooltip = tt;
+    if (opts.scales && opts.scales.y) opts.scales.y.title = { display: true, text: yTitle, font: { size: 11 } };
+}
+
+// 코호트 분석 결과 맨 위 섹션 바로가기 — 카드가 10개라 내려가며 찾지 않게
+function chSecNav(resDiv, sfx) {
+    if (sfx !== '_main' || !resDiv) return;
+    const secs = [...resDiv.querySelectorAll('[data-sec]')];
+    if (secs.length < 2) return;
+    let nav = resDiv.querySelector('.ch-secnav');
+    if (!nav) {
+        nav = document.createElement('div');
+        nav.className = 'ch-secnav';
+        nav.setAttribute('role', 'navigation');
+        nav.setAttribute('aria-label', '분석 섹션 바로가기');
+        nav.addEventListener('click', e => {
+            const b = e.target.closest('[data-sec-go]');
+            const t = b && resDiv.querySelector(`[data-sec="${b.dataset.secGo}"]`);
+            if (t) window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 108, behavior: 'smooth' });
+        });
+        resDiv.insertBefore(nav, resDiv.firstChild);
+    }
+    const names = (typeof COMP_SEC_NAME !== 'undefined') ? COMP_SEC_NAME : {};
+    nav.innerHTML = secs.map(el => `<button type="button" class="ch-secnav-btn" data-sec-go="${el.dataset.sec}">${names[el.dataset.sec] || el.dataset.sec}</button>`).join('');
 }
 
 // 개체 ID가 담긴 클릭·체크를 인라인 onclick 대신 문서 위임으로 받는다.
@@ -1557,8 +1651,8 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
                     if (xVal > maxDataPod) maxDataPod = xVal; if (xVal < globalMinX) globalMinX = xVal; if (xVal > globalMaxX) globalMaxX = xVal;
                     const jitter = window.isAgeMode ? 0 : (Math.random() - 0.5) * 0.4; const groupX = window.isAgeMode ? Math.round(xVal * 7) / 7 : Math.round(xVal);
 
-                    if (d.weight) { scatterDataWt.push({ x: xVal + jitter, y: d.weight, rid: rid, label: labelText, realX: xVal }); existTicksWt.add(groupX); if (d.weight < minWt) minWt = d.weight; if (d.weight > maxWt) maxWt = d.weight; }
-                    if (d.sbp) { scatterDataSbp.push({ x: xVal + jitter, y: d.sbp, rid: rid, label: labelText, realX: xVal }); existTicksSbp.add(groupX); if (d.sbp < minSbp) minSbp = d.sbp; if (d.sbp > maxSbp) maxSbp = d.sbp; }
+                    if (d.weight) { scatterDataWt.push({ x: xVal + jitter, y: d.weight, rid: rid, label: labelText, realX: xVal, gk: chGk(r) }); existTicksWt.add(groupX); if (d.weight < minWt) minWt = d.weight; if (d.weight > maxWt) maxWt = d.weight; }
+                    if (d.sbp) { scatterDataSbp.push({ x: xVal + jitter, y: d.sbp, rid: rid, label: labelText, realX: xVal, gk: chGk(r) }); existTicksSbp.add(groupX); if (d.sbp < minSbp) minSbp = d.sbp; if (d.sbp > maxSbp) maxSbp = d.sbp; }
                     if (!window.isAgeMode && (!tickLabelMap[groupX] || globalPodMap.hasOwnProperty(labelText))) tickLabelMap[groupX] = labelText;
                 }
             });
@@ -1576,7 +1670,7 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
         const rangeWtX = fixedOptions ? { min: fixedOptions.minX, max: fixedOptions.maxX } : getRangeX(existTicksWt);
         const rangeSbpX = fixedOptions ? { min: fixedOptions.minX, max: fixedOptions.maxX } : getRangeX(existTicksSbp);
 
-        const calcYRange = (minVal, maxVal, defaultMin, defaultMax) => { if (minVal === 9999) return { min: defaultMin, max: defaultMax }; const diff = maxVal - minVal; const padding = diff === 0 ? 50 : diff * 0.3; let finalMin = minVal - padding; let finalMax = maxVal + padding; if (finalMin < 0) finalMin = 0; return { min: finalMin, max: finalMax }; };
+        const calcYRange = (minVal, maxVal, defaultMin, defaultMax) => { if (minVal === 9999) return { min: defaultMin, max: defaultMax }; const diff = maxVal - minVal; const padding = diff === 0 ? 20 : diff * 0.12; const step = diff > 120 ? 20 : 10; return { min: Math.max(0, Math.floor((minVal - padding) / step) * step), max: Math.ceil((maxVal + padding) / step) * step }; };
         const rangeWtY = (fixedOptions && fixedOptions.maxWt !== undefined) ? calcYRange(fixedOptions.minWt !== undefined ? fixedOptions.minWt : minWt, fixedOptions.maxWt, 0, 500) : calcYRange(minWt, maxWt, 0, 500);
         const rangeSbpY = (fixedOptions && fixedOptions.maxSbp !== undefined) ? calcYRange(fixedOptions.minSbp !== undefined ? fixedOptions.minSbp : minSbp, fixedOptions.maxSbp, 0, 250) : calcYRange(minSbp, maxSbp, 0, 250);
 
@@ -1654,12 +1748,12 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
         const totalN = rats.length; const validN = totalN - surgFailN; const rateTotal = totalN > 0 ? ((areO / totalN) * 100).toFixed(1) : 0; const rateValid = validN > 0 ? ((areO / validN) * 100).toFixed(1) : 0; const totalAreCount = totalMicro + totalMacro + totalUnk; const areTableId = `areTable${uniqueSuffix}`; const areLocChartId = `areLocChart${uniqueSuffix}`;
 
         let finalHtml = headerHtml;
-        finalHtml += `<div id="sample-modal-${uniqueSuffix}" role="dialog" aria-modal="true" aria-label="샘플 획득 상세 내역" onclick="if(event.target===this)this.style.display='none'" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:9999; justify-content:center; align-items:center;"><div style="background:var(--sheet); padding:20px; border-radius:2px; border:1px solid var(--ink); width:95%; max-width:700px; max-height:85vh; overflow-y:auto;"><div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px double var(--ink); padding-bottom:10px; margin-bottom:15px;"><h3 style="margin:0; color:var(--ink);">샘플 획득 상세 내역 (총 <span class="mono">${rats.length}</span>마리)</h3><button class="btn-red btn-small" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='none'">닫기 ✖</button></div><table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead><tr style="text-align:center;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">종류</th><th style="padding:8px;">채취일</th><th style="padding:8px;">마지막 MR 기준</th><th style="padding:8px;">혈액검사</th><th style="padding:8px;">메모</th></tr></thead><tbody>${sampleModalRows || '<tr><td colspan="6" style="text-align:center; padding:15px;">데이터가 없습니다.</td></tr>'}</tbody></table></div></div>`;
-        finalHtml += `<div class="card" data-sec="info"><h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">기본 정보 요약</h4><div class="info-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:10px;"><div class="info-item"><b>평균 수술 주령</b><br><span class="mono" style="color:var(--ink); font-size:1.2rem;">${avgSurgAge} 주</span></div><div class="info-item" style="cursor:pointer; background:var(--stock-canary-soft); border:1px solid #E3C55C;" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='flex'"><b>획득 샘플 수</b> <span style="font-size:0.75rem; color:var(--red);">(클릭하여 상세확인)</span><br><span style="font-size:0.9rem;">Histology: <b>${smpHist}</b> / Cast: <b>${smpCast}</b> / Fail: <b>${smpFail}</b> · 혈액검사: <b>${smpBlood}</b></span></div></div><div style="background:var(--paper); padding:10px; border-radius:2px; border:1px solid var(--rule);"><b style="font-size:0.9rem; color:var(--ink);">MR 촬영 편차 (수술일 기준)</b><div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:5px;">${mrHtml}</div></div></div>`;
-        finalHtml += `<div class="card" data-sec="are"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">ARE 발생률 (마리 수 기준)</h4><div style="background:var(--stock-blue-soft); padding:10px; border-radius:2px; margin-bottom:15px; border:1px solid var(--ink-blue);"><b style="color:var(--ink); font-size:1.05rem;">총 발견된 ARE: <span class="mono">${totalAreCount}</span>개</b> <span class="mono" style="font-size:0.85rem; color:var(--ink-soft); margin-left:5px;">(micro: <b>${totalMicro}</b>개 / macro: <b>${totalMacro}</b>개 / 미확인: <b>${totalUnk}</b>개)</span></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>전체 기준 (Total N = ${totalN})</span><span style="font-weight:bold; color:#333;">${areO} / ${totalN} (${rateTotal}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateTotal}%; background:var(--ink-blue); height:100%;"></div></div></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>Surgical Failure 제외 (Valid N = ${validN})</span><span style="font-weight:bold; color:#333;">${areO} / ${validN} (${rateValid}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateValid}%; background:var(--stock-canary); height:100%;"></div></div></div><div style="margin-top:20px; border-top:1px dashed var(--rule); padding-top:15px; margin-bottom:15px;"><div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;"><div style="flex:3 1 300px; min-width:0;"><h5 style="text-align:center; color:var(--ink); margin:0 0 10px;">ARE 발생 부위별 분포</h5><div style="height:320px; position:relative;"><canvas id="${areLocChartId}"></canvas></div></div>${window.AreMap && AreMap.statsHtml(rats) ? `<div style="flex:2 1 220px; min-width:0;">${AreMap.statsHtml(rats)}</div>` : ''}</div></div><button class="data-toggle-btn" onclick="toggleDisplay('${areTableId}')" style="width:100%; margin-top:5px;">▼ ARE 발생 개체 상세 목록 보기</button><div id="${areTableId}" class="data-detail-box" style="display:none; margin-top:10px;"><table style="width:100%; border-collapse:collapse; font-size:0.85rem;"><thead><tr style="background:#f5f5f5;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">Micro 갯수</th><th style="padding:8px;">Macro 갯수</th><th style="padding:8px;">미확인 갯수</th><th style="padding:8px; color:var(--red);">발견합계</th></tr></thead><tbody>${areDetailRows || '<tr><td colspan="5" style="text-align:center; padding:15px; color:var(--ink-soft);">ARE 발생 개체가 없습니다.</td></tr>'}</tbody></table></div></div>`;
+        finalHtml += `<div id="sample-modal-${uniqueSuffix}" role="dialog" aria-modal="true" aria-label="샘플 획득 상세 내역" onclick="if(event.target===this)this.style.display='none'" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:9999; justify-content:center; align-items:center;"><div style="background:var(--sheet); padding:20px; border-radius:2px; border:1px solid var(--ink); width:95%; max-width:700px; max-height:85vh; overflow-y:auto;"><div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:10px; margin-bottom:15px;"><h3 style="margin:0; color:var(--ink);">샘플 획득 상세 내역 (총 <span class="mono">${rats.length}</span>마리)</h3><button class="btn-red btn-small" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='none'">닫기 ✖</button></div><table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead><tr style="text-align:center;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">종류</th><th style="padding:8px;">채취일</th><th style="padding:8px;">마지막 MR 기준</th><th style="padding:8px;">혈액검사</th><th style="padding:8px;">메모</th></tr></thead><tbody>${sampleModalRows || '<tr><td colspan="6" style="text-align:center; padding:15px;">데이터가 없습니다.</td></tr>'}</tbody></table></div></div>`;
+        finalHtml += `<div class="card" data-sec="info"><h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">기본 정보 요약</h4><div class="info-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:10px;"><div class="info-item"><b>평균 수술 주령</b><br><span class="mono" style="color:var(--ink); font-size:1.2rem;">${avgSurgAge} 주</span></div><div class="info-item" style="cursor:pointer; background:var(--stock-canary-soft); border:1px solid #E3C55C;" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='flex'"><b>획득 샘플 수</b> <span style="font-size:0.75rem; color:var(--red);">(클릭하여 상세확인)</span><br><span style="font-size:0.9rem;">Histology: <b>${smpHist}</b> / Cast: <b>${smpCast}</b> / Fail: <b>${smpFail}</b> · 혈액검사: <b>${smpBlood}</b></span></div></div><div style="background:var(--paper); padding:10px; border-radius:2px; border:1px solid var(--rule);"><b style="font-size:0.9rem; color:var(--ink);">MR 촬영 편차 (수술일 기준)</b><div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:5px;">${mrHtml}</div></div></div>`;
+        finalHtml += `<div class="card" data-sec="are"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">ARE 발생률 (마리 수 기준)</h4><div style="background:var(--stock-blue-soft); padding:10px; border-radius:2px; margin-bottom:15px; border:1px solid var(--ink-blue);"><b style="color:var(--ink); font-size:1.05rem;">총 발견된 ARE: <span class="mono">${totalAreCount}</span>개</b> <span class="mono" style="font-size:0.85rem; color:var(--ink-soft); margin-left:5px;">(micro: <b>${totalMicro}</b>개 / macro: <b>${totalMacro}</b>개 / 미확인: <b>${totalUnk}</b>개)</span></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>전체 기준 (Total N = ${totalN})</span><span style="font-weight:bold; color:#333;">${areO} / ${totalN} (${rateTotal}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateTotal}%; background:var(--ink-blue); height:100%;"></div></div></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>Surgical Failure 제외 (Valid N = ${validN})</span><span style="font-weight:bold; color:#333;">${areO} / ${validN} (${rateValid}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateValid}%; background:var(--stock-canary); height:100%;"></div></div></div><div style="margin-top:20px; border-top:1px dashed var(--rule); padding-top:15px; margin-bottom:15px;"><div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;"><div style="flex:3 1 300px; min-width:0;"><h5 style="text-align:center; color:var(--ink); margin:0 0 10px;">ARE 발생 부위별 분포</h5><div style="height:320px; position:relative;"><canvas id="${areLocChartId}"></canvas></div></div>${window.AreMap && AreMap.statsHtml(rats) ? `<div style="flex:2 1 220px; min-width:0;">${AreMap.statsHtml(rats)}</div>` : ''}</div></div><button class="data-toggle-btn" onclick="toggleDisplay('${areTableId}')" style="width:100%; margin-top:5px;">▼ ARE 발생 개체 상세 목록 보기</button><div id="${areTableId}" class="data-detail-box" style="display:none; margin-top:10px;"><table style="width:100%; border-collapse:collapse; font-size:0.85rem;"><thead><tr style="background:#f5f5f5;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">Micro 갯수</th><th style="padding:8px;">Macro 갯수</th><th style="padding:8px;">미확인 갯수</th><th style="padding:8px; color:var(--red);">발견합계</th></tr></thead><tbody>${areDetailRows || '<tr><td colspan="5" style="text-align:center; padding:15px; color:var(--ink-soft);">ARE 발생 개체가 없습니다.</td></tr>'}</tbody></table></div></div>`;
 
         const infSizeChartId = `infSizeChart${uniqueSuffix}`; const infLocChartId = `infLocChart${uniqueSuffix}`;
-        finalHtml += `<div class="card" data-sec="inf"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">시점별 뇌경색(Infarction) 현황</h4><div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">* Surgical Failure를 제외한 Valid N 기준입니다. 막대에 마우스를 올리면 상세 수치가 나타납니다.</div><div style="display:flex; gap:20px; flex-wrap:wrap;"><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 비율 (크기별)</h5><div style="height:250px; position:relative;"><canvas id="${infSizeChartId}"></canvas></div></div><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 위치</h5><div style="height:250px; position:relative;"><canvas id="${infLocChartId}"></canvas></div></div></div></div>`;
+        finalHtml += `<div class="card" data-sec="inf"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">시점별 뇌경색(Infarction) 현황</h4><div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">* Surgical Failure를 제외한 Valid N 기준입니다. 막대에 마우스를 올리면 상세 수치가 나타납니다.</div><div style="display:flex; gap:20px; flex-wrap:wrap;"><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 비율 (크기별)</h5><div style="height:250px; position:relative;"><canvas id="${infSizeChartId}"></canvas></div></div><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 위치</h5><div style="height:250px; position:relative;"><canvas id="${infLocChartId}"></canvas></div></div></div></div>`;
 
         const sChartId = `survChart${uniqueSuffix}`, sTableId = `survTable${uniqueSuffix}`;
         const codChartId = `codChart${uniqueSuffix}`, areChartId = `areChart${uniqueSuffix}`;
@@ -1675,8 +1769,8 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
 
             // 🔥 체크박스 UI 삽입
             const survHeaderHtml = `
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:6px;">
-                    <h4 style="margin:0;">사망 분석 (${deadRats.length}) · 생존율 <span class="mono" style="font-size:0.85rem; color:var(--stamp); margin-left:10px; font-weight:normal;" id="surv-avg-txt${uniqueSuffix}">[평균 생존: POD ${avgPodStr}]</span></h4>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid var(--ink); padding-bottom:6px;">
+                    <h4 style="margin:0;">사망 분석 (${deadRats.length}) · 생존율 <span class="mono" style="font-size:0.8rem; color:var(--ink-soft); margin-left:10px; font-weight:normal;" id="surv-avg-txt${uniqueSuffix}">사망 개체 평균 POD ${avgPodStr.replace('일', '')}</span></h4>
                     <div style="display:flex; gap:15px; font-size:0.85rem;">
                         <label style="cursor:pointer; display:flex; align-items:center;"><input type="checkbox" id="chk-exc-surgfail${uniqueSuffix}" onchange="updateSurvivalChart('${uniqueSuffix}', '${sChartId}')" style="margin-right:5px;">Surgical Failure 제외</label>
                         <label style="cursor:pointer; display:flex; align-items:center;"><input type="checkbox" id="chk-exc-sac${uniqueSuffix}" onchange="updateSurvivalChart('${uniqueSuffix}', '${sChartId}')" style="margin-right:5px;">Sacrifice 제외</label>
@@ -1695,7 +1789,7 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
         const avgSbpRow = sortedTicksSbp.map(pod => avgsSbp[pod] || '-');
         ratIds.forEach(id => { const rInfo = ratInfoMap[id]; const rData = scatterDataSbp.filter(d => d.rid === id); bpTable += `<tr><td style="text-align:center;"><input type="checkbox" checked data-ch-rat-vis="${chEsc(id)}" data-chart="${bpChartId}" aria-label="${chEsc(id)} 차트 표시" style="transform:scale(1.2); cursor:pointer;"></td><td><span aria-hidden="true">${rInfo.status === '사망' ? '💀' : '🟢'}</span> ${chEsc(id)}</td>`; sortedTicksSbp.forEach(pod => { const match = rData.find(d => { const checkX = window.isAgeMode ? (Math.round(d.realX * 7) / 7) : Math.round(d.realX); return Math.abs(checkX - pod) < 0.5; }); bpTable += `<td>${match ? match.y : '-'}</td>`; }); bpTable += `</tr>`; });
         bpTable += `<tr style="background:var(--stock-blue-soft); font-weight:bold;"><td>-</td><td>AVG</td>${avgSbpRow.map(v => `<td>${v}</td>`).join('')}</tr></table></div>`;
-        finalHtml += `<div class="card" data-sec="bp"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">혈압 (SBP)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${bpChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${bpTableId}')">▼ 상세 데이터</button><div id="${bpTableId}" class="data-detail-box">${bpTable}</div></div>`;
+        finalHtml += `<div class="card" data-sec="bp"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">혈압 (SBP)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${bpChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${bpTableId}')">▼ 상세 데이터</button><div id="${bpTableId}" class="data-detail-box">${bpTable}</div></div>`;
 
         const sortedTicksWt = Array.from(existTicksWt).sort((a, b) => a - b);
         let wtTableHeaders = `<th style="width:40px;">Show</th><th>ID</th>` + sortedTicksWt.map(pod => `<th style="min-width:60px; text-align:center; padding:5px;"><label style="cursor:pointer; display:flex; flex-direction:column; align-items:center;"><input type="checkbox" checked onchange="toggleTimepointVisibility('${wtChartId}', ${pod}, this.checked)" style="transform:scale(1.1); margin-bottom:4px;"><span style="line-height:1;">${getColLabel(pod)}</span></label></th>`).join('');
@@ -1703,7 +1797,7 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
         const avgWtRow = sortedTicksWt.map(pod => avgsWt[pod] || '-');
         ratIds.forEach(id => { const rInfo = ratInfoMap[id]; const rData = scatterDataWt.filter(d => d.rid === id); wtTable += `<tr><td style="text-align:center;"><input type="checkbox" checked data-ch-rat-vis="${chEsc(id)}" data-chart="${wtChartId}" aria-label="${chEsc(id)} 차트 표시" style="transform:scale(1.2); cursor:pointer;"></td><td><span aria-hidden="true">${rInfo.status === '사망' ? '💀' : '🟢'}</span> ${chEsc(id)}</td>`; sortedTicksWt.forEach(pod => { const match = rData.find(d => { const checkX = window.isAgeMode ? (Math.round(d.realX * 7) / 7) : Math.round(d.realX); return Math.abs(checkX - pod) < 0.5; }); wtTable += `<td>${match ? match.y : '-'}</td>`; }); wtTable += `</tr>`; });
         wtTable += `<tr style="background:var(--stock-green-soft); font-weight:bold;"><td>-</td><td>AVG</td>${avgWtRow.map(v => `<td>${v}</td>`).join('')}</tr></table></div>`;
-        finalHtml += `<div class="card" data-sec="wt"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">체중 (Weight)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${wtChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${wtTableId}')">▼ 상세 데이터</button><div id="${wtTableId}" class="data-detail-box">${wtTable}</div></div>`;
+        finalHtml += `<div class="card" data-sec="wt"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">체중 (Weight)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${wtChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${wtTableId}')">▼ 상세 데이터</button><div id="${wtTableId}" class="data-detail-box">${wtTable}</div></div>`;
 
         // 섭취 · 투약 노출 (cohort_exposure.js) — 결과 카드 바로 아래에 노출과 교란 점검을 붙인다
         finalHtml += `<div id="coExpo${uniqueSuffix}"></div>`;
@@ -1753,23 +1847,24 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
                     maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } },
                     scales: {
                         x: { type: 'linear', title: { display: true, text: 'Age (Weeks / 주령)', font: {weight: 'bold'} }, min: Math.floor(globalMinX) - 0.5, max: Math.ceil(globalMaxX) + 0.5, ticks: { stepSize: 1, callback: function(value) { return value + 'w'; } }, grid: { color: '#eee' } },
-                        y: { min: minY, max: maxY, ticks: { maxTicksLimit: 16 } }
+                        y: { min: minY, max: maxY, ticks: { maxTicksLimit: 8 } }
                     },
                     plugins: {
-                        zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: globalMinX - 2, max: globalMaxX + 5 }, y: { min: 0, max: maxY + 200 } } },
+                        zoom: { zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: globalMinX - 2, max: globalMaxX + 5 }, y: { min: 0, max: maxY + 200 } } },
                         tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; return (it.raw && it.raw.label) ? it.raw.label + ` (${it.raw.realX.toFixed(1)}w)` : it.parsed.x.toFixed(1) + 'w'; } } }
                     }
                 };
             } else {
-                return { maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } }, scales: { x: { type: 'linear', min: actualMinX, max: maxX, afterBuildTicks: (scale) => { const range = scale.max - scale.min; if (range > 70) { scale.ticks = getStandardPodsInRange(scale.min, scale.max).map(v => ({ value: v })); if(!scale.ticks.some(t=>t.value===dynamicArrivalPod)) scale.ticks.push({value:dynamicArrivalPod}); if(dynamicD00Pod !== null && !scale.ticks.some(t=>t.value===dynamicD00Pod)) scale.ticks.push({value:dynamicD00Pod}); return; } const ticks = buildLinearTicks(scale.min, scale.max, range > 30 ? 2 : 1); getStandardPodsInRange(scale.min, scale.max).forEach(v => ticks.push(v)); ticks.push(dynamicArrivalPod); if(dynamicD00Pod !== null) ticks.push(dynamicD00Pod); ticks.sort((a, b) => a - b); scale.ticks = Array.from(new Set(ticks)).map(v => ({ value: v })); }, ticks: { minRotation: 90, maxRotation: 90, autoSkip: false, callback: function (value) { return podToLabel(value); } }, grid: { color: (ctx) => (tickLabelMap[ctx.tick.value] || ctx.tick.value === dynamicArrivalPod || ctx.tick.value === dynamicD00Pod) ? '#D8D4C6' : '#EFEDE6' } }, y: { min: minY, max: maxY, ticks: { maxTicksLimit: 16 } } }, plugins: { zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: actualMinX, max: maxX + 50 }, y: { min: 0, max: maxY + 200 } } }, tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; const pod = Math.round(it.parsed.x); if (it.dataset && it.dataset.label === 'Average') return podToLabel(pod); return (it.raw && it.raw.label) ? it.raw.label : podToLabel(pod); } } } } };
+                return { maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } }, scales: { x: { type: 'linear', min: actualMinX, max: maxX, afterBuildTicks: (scale) => { const range = scale.max - scale.min; if (range > 24) { scale.ticks = getStandardPodsInRange(scale.min, scale.max).map(v => ({ value: v })); if(!scale.ticks.some(t=>t.value===dynamicArrivalPod)) scale.ticks.push({value:dynamicArrivalPod}); if(dynamicD00Pod !== null && !scale.ticks.some(t=>t.value===dynamicD00Pod)) scale.ticks.push({value:dynamicD00Pod}); return; } const ticks = buildLinearTicks(scale.min, scale.max, range > 30 ? 2 : 1); getStandardPodsInRange(scale.min, scale.max).forEach(v => ticks.push(v)); ticks.push(dynamicArrivalPod); if(dynamicD00Pod !== null) ticks.push(dynamicD00Pod); ticks.sort((a, b) => a - b); scale.ticks = Array.from(new Set(ticks)).map(v => ({ value: v })); }, ticks: { minRotation: 0, maxRotation: 0, autoSkip: true, autoSkipPadding: 8, callback: function (value) { return podToLabel(value); } }, grid: { color: (ctx) => (tickLabelMap[ctx.tick.value] || ctx.tick.value === dynamicArrivalPod || ctx.tick.value === dynamicD00Pod) ? '#D8D4C6' : '#EFEDE6' } }, y: { min: minY, max: maxY, ticks: { maxTicksLimit: 8 } } }, plugins: { zoom: { zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: actualMinX, max: maxX + 50 }, y: { min: 0, max: maxY + 200 } } }, tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; const pod = Math.round(it.parsed.x); if (it.dataset && it.dataset.label === 'Average') return podToLabel(pod); return (it.raw && it.raw.label) ? it.raw.label : podToLabel(pod); } } } } };
             }
         };
 
         // 처치 세로선 (OVX · 고염식 · 결찰 · BAPN · 전환일 · 메트포민) — 섭취 그래프와 같은 목록을 이 축(하이브리드 POD · 주령)에 놓는다 (2026-11-05)
         let coEvents = [];
+        const cfgBy = {};
+        try { (await Promise.all(targetCohorts.map(c => getCohortConfig(c)))).forEach((cf, i) => { cfgBy[targetCohorts[i]] = cf || {}; }); } catch (e) { console.warn('코호트 설정 읽기 실패', e); }
+        const gInfo = chGroupInfo(rats, cfgBy);
         try {
-            const cfgBy = {};
-            (await Promise.all(targetCohorts.map(c => getCohortConfig(c)))).forEach((cf, i) => { cfgBy[targetCohorts[i]] = cf || {}; });
             const dOf = v => doseDateOf(v), days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
             const relH = (r, day) => {
                 if (!day) return null;
@@ -1787,12 +1882,14 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
 
         const wtOpts = createChartOptions(rangeWtX.min, rangeWtX.max, rangeWtY.min, rangeWtY.max);
         wtOpts.plugins.ceEvents = { list: coEvents };
-        const wtChart = chMakeChart(wtChartId, { type: 'scatter', data: { datasets: [{ type: 'line', label: 'Average', data: avgLineWt, borderColor: '#00c853', borderWidth: 2, tension: 0.1, pointRadius: 3 }, { type: 'scatter', label: 'Individual', data: scatterDataWt, backgroundColor: 'rgba(0, 200, 83, 0.3)', pointRadius: 3, hidden: !isIndividualVisible }] }, options: wtOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin, ...evPlugins] });
+        chGroupOpts(wtOpts, '체중 (g)');
+        const wtChart = chMakeChart(wtChartId, { type: 'scatter', data: { datasets: [...chGroupLineSets(scatterDataWt, gInfo), chIndivSet(scatterDataWt, gInfo)] }, options: wtOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin, ...evPlugins] });
         document.getElementById(wtChartId).ondblclick = () => wtChart.resetZoom();
 
         const bpOpts = createChartOptions(rangeSbpX.min, rangeSbpX.max, rangeSbpY.min, rangeSbpY.max);
         bpOpts.plugins.ceEvents = { list: coEvents };
-        const bpChart = chMakeChart(bpChartId, { type: 'scatter', data: { datasets: [{ type: 'line', label: 'Average', data: avgLineSbp, borderColor: '#d32f2f', borderWidth: 2, tension: 0.1 }, { type: 'scatter', label: 'Individual', data: scatterDataSbp, backgroundColor: 'rgba(211, 47, 47, 0.3)', pointRadius: 3, hidden: !isIndividualVisible }] }, options: bpOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin, ...evPlugins] });
+        chGroupOpts(bpOpts, 'SBP (mmHg)');
+        const bpChart = chMakeChart(bpChartId, { type: 'scatter', data: { datasets: [...chGroupLineSets(scatterDataSbp, gInfo), chIndivSet(scatterDataSbp, gInfo)] }, options: bpOpts, plugins: [syncCrosshairPlugin, ratTrailPlugin, ...evPlugins] });
         document.getElementById(bpChartId).ondblclick = () => bpChart.resetZoom();
 
         const enableCompareSync = (uniqueSuffix && (uniqueSuffix.includes('_comp_') || uniqueSuffix.includes('_grp_')));
@@ -1809,7 +1906,8 @@ async function runCohortAnalysis(targetGroups, targetDivId, uniqueSuffix = '', f
             wtChart.update('none'); bpChart.update('none');
         }
         // 기다리지 않는다 — 급여 기록을 따로 읽으므로 위 카드들이 먼저 보이게 한다
-        if (typeof coRenderExposure === 'function') coRenderExposure(`coExpo${uniqueSuffix}`, rats, uniqueSuffix);
+        chSecNav(resDiv, uniqueSuffix);
+        if (typeof coRenderExposure === 'function') Promise.resolve(coRenderExposure(`coExpo${uniqueSuffix}`, rats, uniqueSuffix)).then(() => chSecNav(resDiv, uniqueSuffix));
     } catch (e) { console.error(e); resDiv.innerHTML = `<p style="color:red">오류: ${e.message}</p>`; }
 }
 
@@ -1886,7 +1984,7 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
 
         const getRangeX = (ticksSet) => { if (ticksSet.size === 0) return { min: actualMinX, max: 14 }; const arr = Array.from(ticksSet).sort((a, b) => a - b); const minVal = (arr[0] < actualMinX) ? (arr[0] - 2) : actualMinX; return { min: minVal, max: arr[arr.length - 1] + 2 }; };
         const rangeWtX = getRangeX(existTicksWt); const rangeSbpX = getRangeX(existTicksSbp);
-        const calcYRange = (minVal, maxVal, defaultMin, defaultMax) => { if (minVal === 9999) return { min: defaultMin, max: defaultMax }; const diff = maxVal - minVal; const padding = diff === 0 ? 50 : diff * 0.3; let finalMin = minVal - padding; let finalMax = maxVal + padding; if (finalMin < 0) finalMin = 0; return { min: finalMin, max: finalMax }; };
+        const calcYRange = (minVal, maxVal, defaultMin, defaultMax) => { if (minVal === 9999) return { min: defaultMin, max: defaultMax }; const diff = maxVal - minVal; const padding = diff === 0 ? 20 : diff * 0.12; const step = diff > 120 ? 20 : 10; return { min: Math.max(0, Math.floor((minVal - padding) / step) * step), max: Math.ceil((maxVal + padding) / step) * step }; };
         const rangeWtY = (fixedOptions && fixedOptions.maxWt !== undefined) ? calcYRange(fixedOptions.minWt !== undefined ? fixedOptions.minWt : minWt, fixedOptions.maxWt, 0, 500) : calcYRange(minWt, maxWt, 0, 500);
         const rangeSbpY = (fixedOptions && fixedOptions.maxSbp !== undefined) ? calcYRange(fixedOptions.minSbp !== undefined ? fixedOptions.minSbp : minSbp, fixedOptions.maxSbp, 0, 250) : calcYRange(minSbp, maxSbp, 0, 250);
 
@@ -1963,12 +2061,12 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
         const totalN = ratDataList.length; const validN = totalN - surgFailN; const rateTotal = totalN > 0 ? ((areO / totalN) * 100).toFixed(1) : 0; const rateValid = validN > 0 ? ((areO / validN) * 100).toFixed(1) : 0; const totalAreCount = totalMicro + totalMacro + totalUnk; const areTableId = `areTable${uniqueSuffix}`; const areLocChartId = `areLocChart${uniqueSuffix}`;
 
         let finalHtml = headerHtml;
-        finalHtml += `<div id="sample-modal-${uniqueSuffix}" role="dialog" aria-modal="true" aria-label="샘플 획득 상세 내역" onclick="if(event.target===this)this.style.display='none'" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:9999; justify-content:center; align-items:center;"><div style="background:var(--sheet); padding:20px; border-radius:2px; border:1px solid var(--ink); width:95%; max-width:700px; max-height:85vh; overflow-y:auto;"><div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px double var(--ink); padding-bottom:10px; margin-bottom:15px;"><h3 style="margin:0; color:var(--ink);">샘플 획득 상세 내역 (총 <span class="mono">${ratDataList.length}</span>마리)</h3><button class="btn-red btn-small" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='none'">닫기 ✖</button></div><table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead><tr style="text-align:center;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">종류</th><th style="padding:8px;">채취일</th><th style="padding:8px;">마지막 MR 기준</th><th style="padding:8px;">혈액검사</th><th style="padding:8px;">메모</th></tr></thead><tbody>${sampleModalRows || '<tr><td colspan="6" style="text-align:center; padding:15px;">데이터가 없습니다.</td></tr>'}</tbody></table></div></div>`;
-        finalHtml += `<div class="card" data-sec="info"><h4 style="margin-top:0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">기본 정보 요약</h4><div class="info-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:10px;"><div class="info-item"><b>평균 수술 주령</b><br><span class="mono" style="color:var(--ink); font-size:1.2rem;">${avgSurgAge} 주</span></div><div class="info-item" style="cursor:pointer; background:var(--stock-canary-soft); border:1px solid #E3C55C;" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='flex'"><b>획득 샘플 수</b> <span style="font-size:0.75rem; color:var(--red);">(클릭하여 상세확인)</span><br><span style="font-size:0.9rem;">Histology: <b>${smpHist}</b> / Cast: <b>${smpCast}</b> / Fail: <b>${smpFail}</b> · 혈액검사: <b>${smpBlood}</b></span></div></div><div style="background:var(--paper); padding:10px; border-radius:2px; border:1px solid var(--rule);"><b style="font-size:0.9rem; color:var(--ink);">MR 촬영 편차 (수술일 기준)</b><div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:5px;">${mrHtml}</div></div></div>`;
-        finalHtml += `<div class="card" data-sec="are"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">ARE 발생률 (마리 수 기준)</h4><div style="background:var(--stock-blue-soft); padding:10px; border-radius:2px; margin-bottom:15px; border:1px solid var(--ink-blue);"><b style="color:var(--ink); font-size:1.05rem;">총 발견된 ARE: <span class="mono">${totalAreCount}</span>개</b> <span class="mono" style="font-size:0.85rem; color:var(--ink-soft); margin-left:5px;">(micro: <b>${totalMicro}</b>개 / macro: <b>${totalMacro}</b>개 / 미확인: <b>${totalUnk}</b>개)</span></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>전체 기준 (Total N = ${totalN})</span><span style="font-weight:bold; color:#333;">${areO} / ${totalN} (${rateTotal}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateTotal}%; background:var(--ink-blue); height:100%;"></div></div></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>Surgical Failure 제외 (Valid N = ${validN})</span><span style="font-weight:bold; color:#333;">${areO} / ${validN} (${rateValid}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateValid}%; background:var(--stock-canary); height:100%;"></div></div></div><div style="margin-top:20px; border-top:1px dashed var(--rule); padding-top:15px; margin-bottom:15px;"><div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;"><div style="flex:3 1 300px; min-width:0;"><h5 style="text-align:center; color:var(--ink); margin:0 0 10px;">ARE 발생 부위별 분포</h5><div style="height:320px; position:relative;"><canvas id="${areLocChartId}"></canvas></div></div>${window.AreMap && AreMap.statsHtml(ratDataList) ? `<div style="flex:2 1 220px; min-width:0;">${AreMap.statsHtml(ratDataList)}</div>` : ''}</div></div><button class="data-toggle-btn" onclick="toggleDisplay('${areTableId}')" style="width:100%; margin-top:5px;">▼ ARE 발생 개체 상세 목록 보기</button><div id="${areTableId}" class="data-detail-box" style="display:none; margin-top:10px;"><table style="width:100%; border-collapse:collapse; font-size:0.85rem;"><thead><tr style="background:#f5f5f5;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">Micro 갯수</th><th style="padding:8px;">Macro 갯수</th><th style="padding:8px;">미확인 갯수</th><th style="padding:8px; color:var(--red);">발견합계</th></tr></thead><tbody>${areDetailRows || '<tr><td colspan="5" style="text-align:center; padding:15px; color:var(--ink-soft);">ARE 발생 개체가 없습니다.</td></tr>'}</tbody></table></div></div>`;
+        finalHtml += `<div id="sample-modal-${uniqueSuffix}" role="dialog" aria-modal="true" aria-label="샘플 획득 상세 내역" onclick="if(event.target===this)this.style.display='none'" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:9999; justify-content:center; align-items:center;"><div style="background:var(--sheet); padding:20px; border-radius:2px; border:1px solid var(--ink); width:95%; max-width:700px; max-height:85vh; overflow-y:auto;"><div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:10px; margin-bottom:15px;"><h3 style="margin:0; color:var(--ink);">샘플 획득 상세 내역 (총 <span class="mono">${ratDataList.length}</span>마리)</h3><button class="btn-red btn-small" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='none'">닫기 ✖</button></div><table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead><tr style="text-align:center;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">종류</th><th style="padding:8px;">채취일</th><th style="padding:8px;">마지막 MR 기준</th><th style="padding:8px;">혈액검사</th><th style="padding:8px;">메모</th></tr></thead><tbody>${sampleModalRows || '<tr><td colspan="6" style="text-align:center; padding:15px;">데이터가 없습니다.</td></tr>'}</tbody></table></div></div>`;
+        finalHtml += `<div class="card" data-sec="info"><h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">기본 정보 요약</h4><div class="info-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:10px;"><div class="info-item"><b>평균 수술 주령</b><br><span class="mono" style="color:var(--ink); font-size:1.2rem;">${avgSurgAge} 주</span></div><div class="info-item" style="cursor:pointer; background:var(--stock-canary-soft); border:1px solid #E3C55C;" onclick="document.getElementById('sample-modal-${uniqueSuffix}').style.display='flex'"><b>획득 샘플 수</b> <span style="font-size:0.75rem; color:var(--red);">(클릭하여 상세확인)</span><br><span style="font-size:0.9rem;">Histology: <b>${smpHist}</b> / Cast: <b>${smpCast}</b> / Fail: <b>${smpFail}</b> · 혈액검사: <b>${smpBlood}</b></span></div></div><div style="background:var(--paper); padding:10px; border-radius:2px; border:1px solid var(--rule);"><b style="font-size:0.9rem; color:var(--ink);">MR 촬영 편차 (수술일 기준)</b><div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:5px;">${mrHtml}</div></div></div>`;
+        finalHtml += `<div class="card" data-sec="are"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">ARE 발생률 (마리 수 기준)</h4><div style="background:var(--stock-blue-soft); padding:10px; border-radius:2px; margin-bottom:15px; border:1px solid var(--ink-blue);"><b style="color:var(--ink); font-size:1.05rem;">총 발견된 ARE: <span class="mono">${totalAreCount}</span>개</b> <span class="mono" style="font-size:0.85rem; color:var(--ink-soft); margin-left:5px;">(micro: <b>${totalMicro}</b>개 / macro: <b>${totalMacro}</b>개 / 미확인: <b>${totalUnk}</b>개)</span></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>전체 기준 (Total N = ${totalN})</span><span style="font-weight:bold; color:#333;">${areO} / ${totalN} (${rateTotal}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateTotal}%; background:var(--ink-blue); height:100%;"></div></div></div><div style="margin-bottom: 15px;"><div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:5px; color:var(--ink-soft);"><span>Surgical Failure 제외 (Valid N = ${validN})</span><span style="font-weight:bold; color:#333;">${areO} / ${validN} (${rateValid}%)</span></div><div style="width:100%; background:var(--rule); height:14px; border-radius:2px; overflow:hidden;"><div style="width:${rateValid}%; background:var(--stock-canary); height:100%;"></div></div></div><div style="margin-top:20px; border-top:1px dashed var(--rule); padding-top:15px; margin-bottom:15px;"><div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;"><div style="flex:3 1 300px; min-width:0;"><h5 style="text-align:center; color:var(--ink); margin:0 0 10px;">ARE 발생 부위별 분포</h5><div style="height:320px; position:relative;"><canvas id="${areLocChartId}"></canvas></div></div>${window.AreMap && AreMap.statsHtml(ratDataList) ? `<div style="flex:2 1 220px; min-width:0;">${AreMap.statsHtml(ratDataList)}</div>` : ''}</div></div><button class="data-toggle-btn" onclick="toggleDisplay('${areTableId}')" style="width:100%; margin-top:5px;">▼ ARE 발생 개체 상세 목록 보기</button><div id="${areTableId}" class="data-detail-box" style="display:none; margin-top:10px;"><table style="width:100%; border-collapse:collapse; font-size:0.85rem;"><thead><tr style="background:#f5f5f5;"><th style="padding:8px;">Rat ID</th><th style="padding:8px;">Micro 갯수</th><th style="padding:8px;">Macro 갯수</th><th style="padding:8px;">미확인 갯수</th><th style="padding:8px; color:var(--red);">발견합계</th></tr></thead><tbody>${areDetailRows || '<tr><td colspan="5" style="text-align:center; padding:15px; color:var(--ink-soft);">ARE 발생 개체가 없습니다.</td></tr>'}</tbody></table></div></div>`;
 
         const infSizeChartId = `infSizeChart${uniqueSuffix}`; const infLocChartId = `infLocChart${uniqueSuffix}`;
-        finalHtml += `<div class="card" data-sec="inf"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">시점별 뇌경색(Infarction) 현황</h4><div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">* Surgical Failure를 제외한 Valid N 기준입니다. 막대에 마우스를 올리면 상세 수치가 나타납니다.</div><div style="display:flex; gap:20px; flex-wrap:wrap;"><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 비율 (크기별)</h5><div style="height:250px; position:relative;"><canvas id="${infSizeChartId}"></canvas></div></div><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 위치</h5><div style="height:250px; position:relative;"><canvas id="${infLocChartId}"></canvas></div></div></div></div>`;
+        finalHtml += `<div class="card" data-sec="inf"><h4 style="margin-top:0; margin-bottom:10px; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">시점별 뇌경색(Infarction) 현황</h4><div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">* Surgical Failure를 제외한 Valid N 기준입니다. 막대에 마우스를 올리면 상세 수치가 나타납니다.</div><div style="display:flex; gap:20px; flex-wrap:wrap;"><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 비율 (크기별)</h5><div style="height:250px; position:relative;"><canvas id="${infSizeChartId}"></canvas></div></div><div style="flex:1; min-width:300px;"><h5 style="text-align:center; color:var(--ink-soft); margin-bottom:5px;">Infarction 발생 위치</h5><div style="height:250px; position:relative;"><canvas id="${infLocChartId}"></canvas></div></div></div></div>`;
 
         const sChartId = `survChart${uniqueSuffix}`, sTableId = `survTable${uniqueSuffix}`;
         const codChartId = `codChart${uniqueSuffix}`, areChartId = `areChart${uniqueSuffix}`;
@@ -1984,8 +2082,8 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
 
             // 🔥 체크박스 UI 삽입
             const survHeaderHtml = `
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:6px;">
-                    <h4 style="margin:0;">사망 분석 (${deadRats.length}) · 생존율 <span class="mono" style="font-size:0.85rem; color:var(--stamp); margin-left:10px; font-weight:normal;" id="surv-avg-txt${uniqueSuffix}">[평균 생존: POD ${avgPodStr}]</span></h4>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid var(--ink); padding-bottom:6px;">
+                    <h4 style="margin:0;">사망 분석 (${deadRats.length}) · 생존율 <span class="mono" style="font-size:0.8rem; color:var(--ink-soft); margin-left:10px; font-weight:normal;" id="surv-avg-txt${uniqueSuffix}">[평균 생존: POD ${avgPodStr}]</span></h4>
                     <div style="display:flex; gap:15px; font-size:0.85rem;">
                         <label style="cursor:pointer; display:flex; align-items:center;"><input type="checkbox" id="chk-exc-surgfail${uniqueSuffix}" onchange="updateSurvivalChart('${uniqueSuffix}', '${sChartId}')" style="margin-right:5px;">Surgical Failure 제외</label>
                         <label style="cursor:pointer; display:flex; align-items:center;"><input type="checkbox" id="chk-exc-sac${uniqueSuffix}" onchange="updateSurvivalChart('${uniqueSuffix}', '${sChartId}')" style="margin-right:5px;">Sacrifice 제외</label>
@@ -2004,7 +2102,7 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
         const avgSbpRow = sortedTicksSbp.map(pod => avgsSbp[pod] || '-');
         ratIds.forEach(id => { const rInfo = ratInfoMap[id]; const rData = scatterDataSbp.filter(d => d.rid === id); bpTable += `<tr><td style="text-align:center;"><input type="checkbox" checked data-ch-rat-vis="${chEsc(id)}" data-chart="${bpChartId}" aria-label="${chEsc(id)} 차트 표시" style="transform:scale(1.2); cursor:pointer;"></td><td><span aria-hidden="true">${rInfo.status === '사망' ? '💀' : '🟢'}</span> ${chEsc(id)}</td>`; sortedTicksSbp.forEach(pod => { const match = rData.find(d => { const checkX = window.isAgeMode ? (Math.round(d.realX * 7) / 7) : Math.round(d.realX); return Math.abs(checkX - pod) < 0.5; }); bpTable += `<td>${match ? match.y : '-'}</td>`; }); bpTable += `</tr>`; });
         bpTable += `<tr style="background:var(--stock-blue-soft); font-weight:bold;"><td>-</td><td>AVG</td>${avgSbpRow.map(v => `<td>${v}</td>`).join('')}</tr></table></div>`;
-        finalHtml += `<div class="card" data-sec="bp"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">혈압 (SBP)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${bpChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${bpTableId}')">▼ 상세 데이터</button><div id="${bpTableId}" class="data-detail-box">${bpTable}</div></div>`;
+        finalHtml += `<div class="card" data-sec="bp"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">혈압 (SBP)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${bpChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${bpTableId}')">▼ 상세 데이터</button><div id="${bpTableId}" class="data-detail-box">${bpTable}</div></div>`;
 
         const sortedTicksWt = Array.from(existTicksWt).sort((a, b) => a - b);
         let wtTableHeaders = `<th style="width:40px;">Show</th><th>ID</th>` + sortedTicksWt.map(pod => `<th style="min-width:60px; text-align:center; padding:5px;"><label style="cursor:pointer; display:flex; flex-direction:column; align-items:center;"><input type="checkbox" checked onchange="toggleTimepointVisibility('${wtChartId}', ${pod}, this.checked)" style="transform:scale(1.1); margin-bottom:4px;"><span style="line-height:1;">${getColLabel(pod)}</span></label></th>`).join('');
@@ -2012,7 +2110,7 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
         const avgWtRow = sortedTicksWt.map(pod => avgsWt[pod] || '-');
         ratIds.forEach(id => { const rInfo = ratInfoMap[id]; const rData = scatterDataWt.filter(d => d.rid === id); wtTable += `<tr><td style="text-align:center;"><input type="checkbox" checked data-ch-rat-vis="${chEsc(id)}" data-chart="${wtChartId}" aria-label="${chEsc(id)} 차트 표시" style="transform:scale(1.2); cursor:pointer;"></td><td><span aria-hidden="true">${rInfo.status === '사망' ? '💀' : '🟢'}</span> ${chEsc(id)}</td>`; sortedTicksWt.forEach(pod => { const match = rData.find(d => { const checkX = window.isAgeMode ? (Math.round(d.realX * 7) / 7) : Math.round(d.realX); return Math.abs(checkX - pod) < 0.5; }); wtTable += `<td>${match ? match.y : '-'}</td>`; }); wtTable += `</tr>`; });
         wtTable += `<tr style="background:var(--stock-green-soft); font-weight:bold;"><td>-</td><td>AVG</td>${avgWtRow.map(v => `<td>${v}</td>`).join('')}</tr></table></div>`;
-        finalHtml += `<div class="card" data-sec="wt"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">체중 (Weight)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${wtChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${wtTableId}')">▼ 상세 데이터</button><div id="${wtTableId}" class="data-detail-box">${wtTable}</div></div>`;
+        finalHtml += `<div class="card" data-sec="wt"><div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:8px;"><h4 style="margin:0;">체중 (Weight)</h4>${controlPanel}</div><div class="chart-area" style="height:${chartHeight}"><canvas id="${wtChartId}"></canvas></div><button class="data-toggle-btn" onclick="toggleDisplay('${wtTableId}')">▼ 상세 데이터</button><div id="${wtTableId}" class="data-detail-box">${wtTable}</div></div>`;
 
         resDiv.innerHTML = finalHtml;
 
@@ -2060,15 +2158,15 @@ async function runRatListAnalysis(ratDataList, targetDivId, uniqueSuffix, custom
                     maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } },
                     scales: {
                         x: { type: 'linear', title: { display: true, text: 'Age (Weeks / 주령)', font: {weight: 'bold'} }, min: Math.floor(globalMinX) - 0.5, max: Math.ceil(globalMaxX) + 0.5, ticks: { stepSize: 1, callback: function(value) { return value + 'w'; } }, grid: { color: '#eee' } },
-                        y: { min: minY, max: maxY, ticks: { maxTicksLimit: 16 } }
+                        y: { min: minY, max: maxY, ticks: { maxTicksLimit: 8 } }
                     },
                     plugins: {
-                        zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: globalMinX - 2, max: globalMaxX + 5 }, y: { min: 0, max: maxY + 200 } } },
+                        zoom: { zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: globalMinX - 2, max: globalMaxX + 5 }, y: { min: 0, max: maxY + 200 } } },
                         tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; return (it.raw && it.raw.label) ? it.raw.label + ` (${it.raw.realX.toFixed(1)}w)` : it.parsed.x.toFixed(1) + 'w'; } } }
                     }
                 };
             } else {
-                return { maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } }, scales: { x: { type: 'linear', min: actualMinX, max: maxX, afterBuildTicks: (scale) => { const range = scale.max - scale.min; if (range > 70) { scale.ticks = getStandardPodsInRange(scale.min, scale.max).map(v => ({ value: v })); if(!scale.ticks.some(t=>t.value===dynamicArrivalPod)) scale.ticks.push({value:dynamicArrivalPod}); if(dynamicD00Pod !== null && !scale.ticks.some(t=>t.value===dynamicD00Pod)) scale.ticks.push({value:dynamicD00Pod}); return; } const ticks = buildLinearTicks(scale.min, scale.max, range > 30 ? 2 : 1); getStandardPodsInRange(scale.min, scale.max).forEach(v => ticks.push(v)); ticks.push(dynamicArrivalPod); if(dynamicD00Pod !== null) ticks.push(dynamicD00Pod); ticks.sort((a, b) => a - b); scale.ticks = Array.from(new Set(ticks)).map(v => ({ value: v })); }, ticks: { minRotation: 90, maxRotation: 90, autoSkip: false, callback: function (value) { return podToLabel(value); } }, grid: { color: (ctx) => (tickLabelMap[ctx.tick.value] || ctx.tick.value === dynamicArrivalPod || ctx.tick.value === dynamicD00Pod) ? '#D8D4C6' : '#EFEDE6' } }, y: { min: minY, max: maxY, ticks: { maxTicksLimit: 16 } } }, plugins: { zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: actualMinX, max: maxX + 50 }, y: { min: 0, max: maxY + 200 } } }, tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; const pod = Math.round(it.parsed.x); if (it.dataset && it.dataset.label === 'Average') return podToLabel(pod); return (it.raw && it.raw.label) ? it.raw.label : podToLabel(pod); } } } } };
+                return { maintainAspectRatio: false, layout: { padding: { right: 10, bottom: 28 } }, scales: { x: { type: 'linear', min: actualMinX, max: maxX, afterBuildTicks: (scale) => { const range = scale.max - scale.min; if (range > 24) { scale.ticks = getStandardPodsInRange(scale.min, scale.max).map(v => ({ value: v })); if(!scale.ticks.some(t=>t.value===dynamicArrivalPod)) scale.ticks.push({value:dynamicArrivalPod}); if(dynamicD00Pod !== null && !scale.ticks.some(t=>t.value===dynamicD00Pod)) scale.ticks.push({value:dynamicD00Pod}); return; } const ticks = buildLinearTicks(scale.min, scale.max, range > 30 ? 2 : 1); getStandardPodsInRange(scale.min, scale.max).forEach(v => ticks.push(v)); ticks.push(dynamicArrivalPod); if(dynamicD00Pod !== null) ticks.push(dynamicD00Pod); ticks.sort((a, b) => a - b); scale.ticks = Array.from(new Set(ticks)).map(v => ({ value: v })); }, ticks: { minRotation: 0, maxRotation: 0, autoSkip: true, autoSkipPadding: 8, callback: function (value) { return podToLabel(value); } }, grid: { color: (ctx) => (tickLabelMap[ctx.tick.value] || ctx.tick.value === dynamicArrivalPod || ctx.tick.value === dynamicD00Pod) ? '#D8D4C6' : '#EFEDE6' } }, y: { min: minY, max: maxY, ticks: { maxTicksLimit: 8 } } }, plugins: { zoom: { zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy', threshold: 10 }, limits: { x: { min: actualMinX, max: maxX + 50 }, y: { min: 0, max: maxY + 200 } } }, tooltip: { enabled: true, callbacks: { title: (items) => { if (!items || !items.length) return ''; const it = items[0]; const pod = Math.round(it.parsed.x); if (it.dataset && it.dataset.label === 'Average') return podToLabel(pod); return (it.raw && it.raw.label) ? it.raw.label : podToLabel(pod); } } } } };
             }
         };
 
@@ -2168,9 +2266,9 @@ window.updateSurvivalChart = function(suffix, chartId) {
             type: 'line',
             data: {
                 labels: survLabels,
-                datasets: [{ label: 'Survival Rate (%)', data: survData, borderColor: '#333', backgroundColor: 'rgba(0,0,0,0.1)', fill: true, stepper: true }]
+                datasets: [{ label: 'Survival Rate (%)', data: survData, borderColor: '#333', backgroundColor: 'rgba(0,0,0,0.1)', fill: true, stepped: true }]
             },
-            options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
+            options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100, title: { display: true, text: '생존율 (%)', font: { size: 11 } } } } }
         });
     }
 };
@@ -3564,7 +3662,8 @@ window.updateSurvivalChart = function(suffix, chartId) {
     const targetMinAge = (cache.fixedOpt && cache.fixedOpt.minAge !== undefined) ? Math.floor(cache.fixedOpt.minAge) : minAge;
     const targetMaxAge = (cache.fixedOpt && cache.fixedOpt.maxAge !== undefined) ? Math.ceil(cache.fixedOpt.maxAge) : Math.ceil(maxAge);
 
-    const survLabels = [], survData = [];
+    // 첫 칸은 100%에서 시작한다 — 예전엔 첫 주령의 사망을 빼고 시작해서 곡선이 84% 같은 데서 출발했다 (2026-12-02)
+    const survLabels = [`${targetMinAge - 1}주령`], survData = [100];
     let currentAlive = validRats.length; // 필터링된 총 마리수(N)
 
     for (let w = targetMinAge; w <= targetMaxAge; w++) {
@@ -3576,7 +3675,7 @@ window.updateSurvivalChart = function(suffix, chartId) {
     // 평균 생존 텍스트 갱신 (전체 N수 포함)
     const avgTxtEl = document.getElementById(`surv-avg-txt${suffix}`);
     if(avgTxtEl) {
-        avgTxtEl.innerText = `[평균 생존: POD ${validPodCnt > 0 ? (totalPod / validPodCnt).toFixed(1) : '-'}일] (유효 N=${validRats.length})`;
+        avgTxtEl.innerText = `사망 ${validPodCnt}마리 평균 POD ${validPodCnt > 0 ? (totalPod / validPodCnt).toFixed(1) : '-'} · 분석 N=${validRats.length}`;
     }
 
     // 차트 업데이트 로직
@@ -3594,9 +3693,9 @@ window.updateSurvivalChart = function(suffix, chartId) {
             type: 'line',
             data: {
                 labels: survLabels,
-                datasets: [{ label: 'Survival Rate (%)', data: survData, borderColor: '#333', backgroundColor: 'rgba(0,0,0,0.1)', fill: true, stepper: true }]
+                datasets: [{ label: 'Survival Rate (%)', data: survData, borderColor: '#333', backgroundColor: 'rgba(0,0,0,0.1)', fill: true, stepped: true }]
             },
-            options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
+            options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100, title: { display: true, text: '생존율 (%)', font: { size: 11 } } } } }
         });
     }
 };

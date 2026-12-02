@@ -44,13 +44,114 @@ body { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .stamp-in { animation: none; } }
 ::selection { background: var(--stock-canary); color: var(--ink); }
 
-/* 대시보드 = 이어진 기록지 한 장.
-   카드 더미가 아니라 하나의 시트를 굵은 잉크 괘선으로 구획한다. */
-.db-sheet { background: var(--sheet); border: 1px solid var(--rule); border-top: 3px double var(--ink); border-radius: 2px; }
-.db-sheet .card { border: none; border-radius: 0; margin-bottom: 0; background: transparent; border-bottom: 2px solid var(--ink); }
-.db-sheet .card:last-child { border-bottom: none; }
+/* ── 대시보드 (2026-12-02 덜어내기) ──
+   기록지 두 장: 왼쪽 = 손이 가야 하는 것(확인 필요 · 할 일 · 원액), 오른쪽 = 오늘의 형편.
+   장식 괘선·태그 상자·색 면을 걷어내고, 색은 표식(작은 네모)과 수치에만 쓴다. */
+.dbx { max-width: 1180px; margin: 0 auto; color: var(--ink); }
+.dbx table { margin-top: 0; }
+.dbx th, .dbx td { border: none; background: none; }
+.dbx-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 20px; flex-wrap: wrap; padding: 2px 2px 14px; }
+.dbx-date { margin: 0; font-size: 1.4rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; color: var(--ink); }
+.dbx-meta { margin-top: 3px; font-size: 0.88rem; color: var(--ink-soft); }
+.dbx-meta b { color: var(--ink); }
+.dbx-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.db-btn.dbx-link { padding: 6px 10px; font-size: 0.88rem; color: var(--ink); border-radius: 2px; }
+.dbx-link:hover { background: var(--paper); }
 
-/* 섭취량 근거 행 — 원장이 접혔다 펼쳐지는 시그니처 인터랙션 */
+.dbx-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (min-width: 1000px) { .dbx-grid { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); } }
+.dbx-col { background: var(--sheet); border: 1px solid var(--rule); border-radius: 2px; min-width: 0; }
+
+.dbx-sec { padding: 18px 22px 20px; border-top: 1px solid var(--rule); }
+.dbx-sec:first-child { border-top: none; }
+@media (max-width: 600px) { .dbx-sec { padding: 16px 16px 18px; } }
+.dbx-h { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; margin: 0 0 10px; }
+.dbx-h h2 { margin: 0; font-size: 1rem; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); display: flex; align-items: baseline; gap: 8px; }
+.dbx-aside { font-size: 0.78rem; color: var(--ink-soft); }
+.dbx-count { font-size: 0.85rem; font-weight: 700; color: var(--ink-soft); }
+.dbx-count.bad { color: var(--stamp); }
+.dbx-titlelink { font-size: 1rem; font-weight: 800; color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 4px; }
+.dbx-titlelink:hover { text-decoration-color: var(--ink); }
+
+.dbx-soft { color: var(--ink-soft); }
+.dbx-sub { display: block; margin-top: 2px; font-size: 0.8rem; color: var(--ink-soft); font-weight: 400; }
+.dbx-sep { color: #B9B4A5; }
+.dbx-empty { font-size: 0.88rem; color: var(--ink-soft); }
+.dbx-ok { font-size: 0.9rem; color: var(--approve); font-weight: 700; }
+
+/* 목록 줄: 표식 · 번호 · 내용 · 수치 · 펼침 */
+.dbx-items { border-top: 1px solid var(--rule); }
+.dbx-item { border-bottom: 1px solid var(--rule); }
+.db-btn.dbx-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 2px; font-size: 0.9rem; }
+.dbx-row:hover { background: var(--paper); }
+.dbx-mark { width: 8px; height: 8px; flex-shrink: 0; background: var(--rule); align-self: center; }
+.dbx-mark.bad { background: var(--stamp); }
+.dbx-mark.warn { background: var(--orange); }
+.dbx-key { min-width: 64px; font-weight: 700; font-size: 0.88rem; }
+.dbx-text { flex: 1; min-width: 0; line-height: 1.45; }
+.dbx-val { font-weight: 700; font-size: 0.9rem; white-space: nowrap; color: var(--ink); }
+.dbx-val.bad { color: var(--stamp); }
+.dbx-val.warn { color: var(--orange); }
+.dbx-unit { font-family: var(--font-ui); font-weight: 400; font-size: 0.78rem; color: var(--ink-soft); margin-left: 1px; }
+.dbx-go { flex-shrink: 0; }
+.dbx-detail { padding: 0 0 10px 18px; font-size: 0.8rem; color: var(--ink-soft); line-height: 1.6; }
+.dbx-note-line { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
+.dbx-note-line .dbx-key { min-width: 44px; }
+.dbx-note-line .dbx-val { min-width: 48px; font-size: 0.82rem; }
+
+/* 이름 | 내용 */
+.dbx-kv { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 0.9rem; }
+.dbx-list > .dbx-kv:first-child { border-top: none; padding-top: 2px; }
+.dbx-k { font-weight: 700; font-size: 0.85rem; color: var(--ink-soft); }
+.dbx-big { font-size: 1.15rem; font-weight: 700; }
+.dbx-done { color: var(--approve); font-weight: 700; }
+.dbx-warn-txt { color: var(--orange); font-weight: 700; }
+
+/* 오늘 만들 원액 — 사육실 가기 전 손으로 옮기는 숫자라 이 칸만 면을 깐다 */
+.dbx-prep { background: var(--stock-blue-soft); }
+.dbx-prep-table { width: auto; min-width: 300px; border-collapse: collapse; font-size: 0.9rem; }
+.dbx-prep-table th { text-align: right; font-size: 0.78rem; font-weight: 700; color: var(--ink-soft); padding: 0 0 6px 28px; border-bottom: 1px solid var(--rule); }
+.dbx-prep-table td { text-align: right; padding: 8px 0 8px 28px; border-bottom: 1px solid var(--rule); }
+.dbx-prep-table th:first-child, .dbx-prep-table td:first-child { padding-left: 0; }
+.dbx-prep-g { font-size: 1.3rem; font-weight: 700; color: var(--ink); }
+.dbx-prep-note { margin-top: 10px; font-size: 0.8rem; color: var(--ink-soft); line-height: 1.6; }
+
+/* 실험실 예약 */
+.dbx-lab { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 0.88rem; }
+.dbx-lab:first-of-type { border-top: none; }
+.dbx-lab-time { white-space: nowrap; min-width: 98px; }
+.dbx-lab.mine .dbx-lab-time { font-weight: 700; }
+.dbx-lab-name { flex: 1; min-width: 0; }
+.dbx-lab-who { font-size: 0.82rem; white-space: nowrap; }
+.dbx-live { color: var(--stamp); }
+.dbx-sec > .dbx-item { border-bottom: none; border-top: 1px solid var(--rule); margin-top: 6px; }
+.dbx-item .dbx-detail .dbx-lab { opacity: 0.85; }
+
+/* 코호트 단계 — 두 칸 목록, 상태는 글자 굵기·색으로만 */
+.dbx-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 18px; margin-bottom: 12px; }
+.dbx-stage { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dotted var(--rule); font-size: 0.85rem; }
+.dbx-stage-name { font-weight: 600; }
+.dbx-stage-txt { font-size: 0.8rem; color: var(--ink-soft); text-align: right; }
+.dbx-stage.on .dbx-stage-txt { color: var(--ink); font-weight: 700; }
+.dbx-stage.partial .dbx-stage-txt { color: var(--orange); font-weight: 700; }
+.dbx-stage.wait { color: var(--ink-soft); }
+.dbx-gtable { width: auto; border-collapse: collapse; font-size: 0.88rem; min-width: 240px; }
+.dbx-gtable th { text-align: right; font-size: 0.78rem; font-weight: 700; color: var(--ink-soft); padding: 0 0 5px 22px; border-bottom: 1px solid var(--ink); }
+.dbx-gtable th:first-child, .dbx-gtable td:first-child { text-align: left; padding-left: 0; }
+.dbx-gtable th span { font-weight: 400; }
+.dbx-gtable td { text-align: right; padding: 5px 0 5px 22px; border-bottom: 1px solid var(--rule); }
+.dbx-gtable td:first-child { font-weight: 700; }
+
+/* 어시스턴트 */
+.dbx-ai-log { max-height: 260px; overflow-y: auto; }
+.dbx-ai-log:not(:empty) { margin-bottom: 9px; }
+.dbx-ai-bar { display: flex; gap: 6px; }
+.dbx-ai-bar input { flex: 1; height: 40px; padding: 0 11px; font-size: 0.9rem; }
+.dbx-ai-bar .btn-small { height: 40px; padding: 0 16px; }
+.dbx-asks { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; }
+.db-btn.dbx-ask { font-size: 0.8rem; color: var(--ink-blue); padding: 4px 0; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+
+/* 근거 행 — 접혔다 펼쳐진다 */
 .db-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
 .db-fold > .db-fold-inner { overflow: hidden; min-height: 0; }
 .db-fold.open { grid-template-rows: 1fr; }
@@ -605,3 +706,13 @@ th { background: #F1EEE4; border-bottom: 2px solid var(--ink); font-weight: 700;
     font-weight: bold; color: var(--ink-blue); text-decoration: underline; cursor: pointer;
 }
 .ch-rat-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
+
+/* ── 코호트 분석: 섹션 바로가기 (2026-12-02) ──
+   카드가 10개 넘게 이어져 원하는 그래프를 찾으려면 한참 내려가야 했다. 헤더 바로 아래 붙어 따라온다. */
+.ch-secnav { position: sticky; top: 60px; z-index: 80; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+    background: var(--paper); border-bottom: 1px solid var(--rule); padding: 6px 0; margin-bottom: 12px; }
+.ch-secnav::-webkit-scrollbar { display: none; }
+.ch-secnav-btn { flex-shrink: 0; background: none; border: none; font: inherit; font-size: 0.82rem; color: var(--ink-soft);
+    padding: 6px 10px; border-radius: 2px; cursor: pointer; white-space: nowrap; }
+.ch-secnav-btn:hover { background: var(--sheet); color: var(--ink); }
+.ch-secnav-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }

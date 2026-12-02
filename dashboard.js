@@ -31,13 +31,7 @@ function dbOnClick(e) {
         case 'toggle': dbToggleRow(el.dataset.idx); break;
         case 'ask':    dbAiAsk(el.dataset.q); break;
         case 'go':     go(el.dataset.view); break;
-        case 'labmore': {
-            const box = document.getElementById('db-lab-more');
-            const on = box.style.display === 'none';
-            box.style.display = on ? 'block' : 'none';
-            el.textContent = on ? '접기' : '보기';
-            break;
-        }
+        case 'refresh': renderDashboardView(document.getElementById('view_' + activeTabId)); break;
     }
 }
 
@@ -145,39 +139,63 @@ function dbRender(main) {
     const intake  = dbIntakeIssues();
     const cohorts = dbCohortSummary();
 
-    const d = new Date();
-    const dow = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+    const dow = ['일', '월', '화', '수', '목', '금', '토'][new Date(dbData.today + 'T00:00:00').getDay()];
+    const cohortTxt = dbData.active.length
+        ? dbData.active.map(c => 'Cohort ' + dbEsc(c)).join(' · ') + ' 진행 중'
+        : '진행 중 코호트 없음';
+
+    // 2026-12-02 덜어내기: 경보 출처가 넷(짚어야 할 것·살펴볼 개체·섭취량 점검·주말 물)이라
+    // 같은 무게로 24줄이 쌓였다. 손이 가야 하는 것만 「확인 필요」로 모으고,
+    // 기준은 넘었지만 예정된 변화일 수 있는 것은 「참고」에 종류별로 묶는다.
+    const issues = dbIssueItems(alerts, watch, intake.filter(x => x.kind === 'bad'));
+    const notes  = intake.filter(x => x.kind !== 'bad');
 
     main.innerHTML = `
-    <div class="db-sheet">
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
-            <div class="stamp-in" style="border:2px solid var(--ink); padding:5px 12px; border-radius:2px;">
-                <div style="font-size:0.66rem; letter-spacing:0.16em; color:var(--ink-soft); font-weight:700;">DAILY RECORD</div>
-                <div class="mono" style="font-size:1.12rem; font-weight:700; color:var(--ink);">${dbData.today} <span style="font-family:var(--font-ui);">(${dow})</span></div>
+    <div class="dbx">
+        <div class="dbx-head">
+            <div>
+                <h1 class="dbx-date"><span class="mono">${dbData.today}</span> ${dow}요일</h1>
+                <div class="dbx-meta">${cohortTxt} · 생존 <b class="mono">${dbData.alive.length}</b>마리</div>
             </div>
-            <div style="font-size:0.85rem; color:var(--ink-soft); line-height:1.65;">
-                진행 중 코호트 <b class="mono" style="color:var(--ink);">${dbData.active.length}</b>개
-                · 생존 <b class="mono" style="color:var(--ink);">${dbData.alive.length}</b>마리
+            <div class="dbx-actions">
+                <button class="btn-small btn-blue db-tap" onclick="go('cageinput')">케이지별 입력</button>
+                <button class="db-btn db-tap dbx-link" data-db-action="go" data-view="dash">랫드 명부</button>
+                <button class="db-btn db-tap dbx-link" data-db-action="refresh">새로고침</button>
             </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn-small btn-blue db-tap" onclick="go('cageinput')">케이지별 입력</button>
-            <button class="btn-small db-tap" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);" onclick="go('dash')">랫드 명부</button>
-            <button class="btn-small db-tap" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);" onclick="renderDashboardView(document.getElementById('view_' + activeTabId))">새로고침</button>
+        <div class="dbx-grid">
+            <div class="dbx-col">
+                ${dbIssueSection(issues)}
+                ${dbTodoSection(todo)}
+                ${dbPrepSection(dbPrep())}
+            </div>
+            <div class="dbx-col">
+                ${dbLabSection(dbData.labSched)}
+                ${dbCohortSection(cohorts)}
+                ${dbNoteSection(notes)}
+                ${dbAiSection()}
+            </div>
         </div>
-    </div>
+    </div>`;
+}
 
-    ${dbLabCard(dbData.labSched)}
-    ${dbTodoCard(todo)}
-    ${dbPrepCard(dbPrep())}
-    ${dbAlertCard(alerts)}
-    <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start;">
-        <div style="flex:1; min-width:340px;">${dbWatchCard(watch)}</div>
-        <div style="flex:1; min-width:340px;">${dbIntakeCard(intake)}</div>
-    </div>
-    ${dbCohortCard(cohorts)}
-    ${dbAiCard()}
+// 섹션 머리: 제목 + 오른쪽 작은 설명
+function dbHead(title, aside) {
+    return `<div class="dbx-h"><h2>${title}</h2>${aside ? `<span class="dbx-aside">${aside}</span>` : ''}</div>`;
+}
+
+// 접히는 줄. 머리는 진짜 button, 펼친 내용은 근거 문장들.
+function dbFoldRow(id, head, detailHtml) {
+    return `
+    <div class="dbx-item">
+        <button id="db-row-${id}" class="db-btn db-tap dbx-row" data-db-action="toggle" data-idx="${id}"
+                aria-expanded="false" aria-controls="db-detail-${id}">
+            ${head}
+            <svg class="db-caret" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <path d="M2 4l4 4 4-4" stroke="var(--ink-soft)" stroke-width="1.6" stroke-linecap="square"/>
+            </svg>
+        </button>
+        <div id="db-detail-${id}" class="db-fold"><div class="db-fold-inner"><div class="dbx-detail">${detailHtml}</div></div></div>
     </div>`;
 }
 
@@ -202,32 +220,20 @@ function dbLabRow(it, now) {
     const live = it.start <= now && now < it.end;
     const detail = [...(it.tables || []), ...(it.equip || [])].join(' · ');
     return `
-    <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:6px 8px; border-bottom:1px solid var(--rule);
-                ${it.mine ? 'background:var(--stock-canary-soft); border:1px solid var(--stock-canary); border-radius:2px; margin:2px 0;' : ''}">
-        <span class="mono" style="font-size:0.95rem; font-weight:${it.mine ? 700 : 400}; white-space:nowrap; color:var(--ink);">${dbEsc(it.start)}–${dbEsc(it.end)}</span>
-        <span style="flex:1; min-width:0;">
-            <b style="font-size:0.9rem;">${dbEsc(it.labName)}</b>
-            ${detail ? `<span style="font-size:0.8rem; color:var(--ink-soft);"> ${dbEsc(detail)}</span>` : ''}
-        </span>
-        <span style="font-size:0.82rem; color:var(--ink-soft); white-space:nowrap;">${dbEsc(it.who)}</span>
-        ${live ? `<span class="mono" style="font-size:0.7rem; color:var(--stamp); font-weight:700; white-space:nowrap;">진행 중</span>` : ''}
+    <div class="dbx-lab${it.mine ? ' mine' : ''}">
+        <span class="mono dbx-lab-time">${dbEsc(it.start)}–${dbEsc(it.end)}</span>
+        <span class="dbx-lab-name"><b>${dbEsc(it.labName)}</b>${detail ? ` <span class="dbx-soft">${dbEsc(detail)}</span>` : ''}</span>
+        <span class="dbx-soft dbx-lab-who">${live ? '<b class="dbx-live">진행 중</b> · ' : ''}${dbEsc(it.who)}</span>
     </div>`;
 }
 
-function dbLabCard(s) {
-    const head = `<div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-bottom:3px double var(--ink); padding-bottom:6px; margin-bottom:8px;">
-        <h4 style="margin:0; color:var(--ink);">오늘 실험실 예약</h4>
-        <span style="font-size:0.75rem; color:var(--ink-soft);">${s ? dbLabTimeNote(s) : '예약 서버'}</span>
-    </div>`;
-
+function dbLabSection(s) {
+    const head = dbHead('실험실 예약', s ? dbLabTimeNote(s) : '');
     if (!s) return `
-    <div class="card" style="background:var(--paper); border:1px dashed #B9B4A5;">
+    <section class="dbx-sec">
         ${head}
-        <div style="font-size:0.9rem; color:var(--ink-soft);">
-            오늘 일정이 올라오지 않았습니다. 병원 내부망의 예약 서버가 꺼져 있거나
-            아직 한 바퀴를 안 돌았을 수 있습니다.
-        </div>
-    </div>`;
+        <div class="dbx-empty">오늘 일정이 올라오지 않았습니다 — 내부망 예약 서버가 꺼져 있거나 아직 안 돌았습니다.</div>
+    </section>`;
 
     const items = s.items || [];
     const mine = items.filter(i => i.mine);
@@ -236,21 +242,15 @@ function dbLabCard(s) {
     const now = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
     return `
-    <div class="card">
+    <section class="dbx-sec">
         ${head}
         ${mine.length
             ? mine.map(i => dbLabRow(i, now)).join('')
-            : `<div style="font-size:0.9rem; color:var(--ink-soft);">오늘 우리 과제로 잡은 실험실이 없습니다.</div>`}
-        ${others.length ? `
-        <div style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:0.82rem; color:var(--ink-soft);">
-            <span>같은 층 다른 예약 <span class="mono">${others.length}</span>건</span>
-            <button class="db-btn db-tap" data-db-action="labmore"
-                    style="color:var(--ink-blue); text-decoration:underline; text-underline-offset:3px; padding:2px 4px;">보기</button>
-        </div>
-        <div id="db-lab-more" style="display:none; margin-top:6px; opacity:0.82;">
-            ${others.map(i => dbLabRow(i, now)).join('')}
-        </div>` : ''}
-    </div>`;
+            : `<div class="dbx-empty">오늘 우리 과제로 잡은 실험실이 없습니다.</div>`}
+        ${others.length ? dbFoldRow('lab',
+            `<span class="dbx-text dbx-soft">같은 층 다른 예약 <span class="mono">${others.length}</span>건</span>`,
+            others.map(i => dbLabRow(i, now)).join('')) : ''}
+    </section>`;
 }
 
 // ---------- ① 오늘 할 일 ----------
@@ -260,7 +260,9 @@ function dbTodo() {
 
     // 쥐가 들어 있는 케이지만 대상
     const used = cages.filter(c => dbOccupants(c.id).length > 0);
-    const pending = used.filter(c => !doneToday.has(String(c.id)));
+    // 번호순으로. 문서 ID 순서 그대로 두면 10, 11, …, 2, 20 처럼 섞여 나왔다
+    const pending = used.filter(c => !doneToday.has(String(c.id)))
+        .sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0));
 
     // 오늘 투약이 시작되는 케이지 (수술일 + 오프셋으로 계산)
     const doseToday = [], doseSoon = [];
@@ -332,71 +334,47 @@ function dbTodo() {
     return { pending, usedCount: used.length, doneCount: doneToday.size, doseToday, doseSoon, evMr, evBp, weekend, weekendDay };
 }
 
-function dbTodoCard(t) {
-    // 원장 셀: 스톡 색은 면 전용이므로(칩 금지) 태그는 시트 바탕 + 잉크 괘선으로
-    const chip = (txt, bg, col) => `<span class="mono" style="display:inline-block; padding:3px 9px; margin:2px 4px 2px 0;
-        background:var(--sheet); color:${col}; border:1px solid var(--ink); border-radius:2px; font-size:0.8rem; font-weight:600;">${txt}</span>`;
-
+function dbTodoSection(t) {
+    // 한 줄 = 이름 | 내용. 태그 상자를 줄줄이 늘어놓지 않고 번호는 글줄로 쓴다.
+    const kv = (k, v) => `<div class="dbx-kv"><span class="dbx-k">${k}</span><div>${v}</div></div>`;
+    const nums = list => list.map(x => `<span class="mono">${dbEsc(x)}</span>`).join(' <span class="dbx-sep">·</span> ');
     const rows = [];
 
     if (t.usedCount) {
         const left = t.pending.length;
-        rows.push(`
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <b style="min-width:96px;">케이지 입력</b>
-            <span class="mono" style="font-size:1.1rem; font-weight:700; color:${left ? 'var(--ink)' : 'var(--approve)'};">
-                ${t.doneCount} / ${t.usedCount}
-            </span>
-            ${left ? `<span style="color:var(--ink-soft); font-size:0.85rem;">남은 케이지</span>
-                ${t.pending.slice(0, 12).map(c => chip(dbEsc(c.number) + '번', 'var(--stock-blue-soft)', 'var(--ink-blue)')).join('')}
-                ${left > 12 ? `<span style="color:var(--ink-soft); font-size:0.82rem;">외 ${left - 12}개</span>` : ''}`
-              : `<span class="stamp-in" style="color:var(--approve); font-size:0.85rem; font-weight:800; border:2px solid var(--approve); padding:2px 9px; border-radius:2px;">오늘 입력이 모두 끝났습니다</span>`}
-        </div>`);
+        rows.push(kv('케이지 입력', left
+            ? `<span class="mono dbx-big">${t.doneCount}<span class="dbx-soft"> / ${t.usedCount}</span></span>
+               <div class="dbx-sub">남은 케이지 ${nums(t.pending.map(c => c.number))}</div>`
+            : `<span class="mono dbx-big dbx-done">${t.doneCount} / ${t.usedCount}</span> <span class="dbx-done">모두 입력됨</span>`));
     }
 
-    if (t.doseToday.length) rows.push(`
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <b style="min-width:96px;">오늘 투약 시작</b>
-            ${t.doseToday.map(x => chip(dbEsc(x.n) + '번 · ' + dbEsc(x.sub), 'var(--stock-green-soft)', 'var(--approve)')).join('')}
-        </div>`);
+    if (t.doseToday.length) rows.push(kv('투약 시작',
+        t.doseToday.map(x => `<span class="mono">${dbEsc(x.n)}번</span> ${dbEsc(x.sub)}`).join(' <span class="dbx-sep">·</span> ')
+        + ' <span class="dbx-soft">오늘</span>'));
 
-    if (t.doseSoon.length) rows.push(`
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <b style="min-width:96px;">곧 투약 시작</b>
-            ${t.doseSoon.map(x => chip(dbEsc(x.n) + '번 D-' + x.d, 'var(--stock-canary-soft)', '#7A5C00')).join('')}
-        </div>`);
+    if (t.doseSoon.length) rows.push(kv('곧 투약',
+        t.doseSoon.map(x => `<span class="mono">${dbEsc(x.n)}번 D-${x.d}</span> <span class="dbx-soft">${String(x.sub || '').includes('군 배정') ? '군 배정 필요' : dbEsc(x.sub || '')}</span>`)
+            .join(' <span class="dbx-sep">·</span> ')));
 
-    if (t.evMr.length || t.evBp.length) rows.push(`
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <b style="min-width:96px;">오늘 예정</b>
-            ${t.evMr.length ? chip('MR ' + t.evMr.length + '마리 (' + [...new Set(t.evMr.map(e => dbEsc(e.tp)))].join(',') + ')', '#EAE7DD', 'var(--ink)') : ''}
-            ${t.evBp.length ? chip('BP ' + t.evBp.length + '마리 (' + [...new Set(t.evBp.map(e => dbEsc(e.tp)))].join(',') + ')', 'var(--stock-canary-soft)', '#7A5C00') : ''}
-            <span style="color:var(--ink-soft); font-size:0.8rem;">결찰일 + 설정 시점으로 계산한 값입니다</span>
-        </div>`);
+    if (t.evMr.length || t.evBp.length) rows.push(kv('오늘 측정', [
+        t.evMr.length ? `MR <span class="mono">${t.evMr.length}</span>마리 <span class="dbx-soft">${[...new Set(t.evMr.map(e => dbEsc(e.tp)))].join(',')}</span>` : '',
+        t.evBp.length ? `BP <span class="mono">${t.evBp.length}</span>마리 <span class="dbx-soft">${[...new Set(t.evBp.map(e => dbEsc(e.tp)))].join(',')}</span>` : ''
+    ].filter(Boolean).join(' <span class="dbx-sep">·</span> ') + `<div class="dbx-sub">결찰일 + 코호트 설정 시점으로 계산</div>`));
 
-    if (t.weekend && t.weekend.length) {
+    if (t.weekend && t.weekend.length && t.weekendDay) {
         const short = t.weekend.filter(w => w.short);
-        if (t.weekendDay) {
-            const fill = t.weekend[0].fill, need = t.weekend[0].need || 3;
-            rows.push(`
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <b style="min-width:96px;">주말 물</b>
-                ${short.length
-                    ? short.map(w => chip(dbEsc(w.n) + '번 ' + w.days.toFixed(1) + '일', 'var(--stock-canary-soft)', '#7A5C00')).join('')
-                      + `<span style="color:var(--ink-soft); font-size:0.8rem;"><span class="mono">${fill}</span> mL로 ${need}일을 못 넘깁니다 — 중간에 들러 볼 케이지 · 최근 평일 섭취 기준</span>`
-                    : `<span style="color:var(--ink-soft); font-size:0.85rem;"><span class="mono">${fill}</span> mL면 전 케이지 ${need}일 이상 (최소 <span class="mono">${t.weekend[0].days.toFixed(1)}</span>일)</span>`}
-            </div>`);
-        }
+        const fill = t.weekend[0].fill, need = t.weekend[0].need || 3;
+        rows.push(kv('주말 물', short.length
+            ? `<span class="dbx-warn-txt">${short.length}개 케이지가 <span class="mono">${fill}</span> mL로 ${need}일을 못 넘김</span>
+               <div class="dbx-sub">${short.map(w => `<span class="mono">${dbEsc(w.n)}번 ${w.days.toFixed(1)}일</span>`).join(' <span class="dbx-sep">·</span> ')} — 중간에 들러 볼 케이지</div>`
+            : `<span class="mono">${fill}</span> mL면 전 케이지 ${need}일 이상 <span class="dbx-soft">(최소 <span class="mono">${t.weekend[0].days.toFixed(1)}</span>일)</span>`));
     }
-
-    if (!rows.length) rows.push(`<div style="color:var(--ink-soft);">오늘 예정된 일이 없습니다.</div>`);
 
     return `
-    <div class="card">
-        <h4 style="margin:0 0 12px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">오늘 할 일</h4>
-        <div style="display:flex; flex-direction:column;">${rows.map(r =>
-            `<div style="padding:8px 0; border-bottom:1px solid var(--rule);">${r}</div>`).join('')}</div>
-    </div>`;
+    <section class="dbx-sec">
+        ${dbHead('오늘 할 일')}
+        ${rows.length ? `<div class="dbx-list">${rows.join('')}</div>` : `<div class="dbx-empty">오늘 예정된 일이 없습니다.</div>`}
+    </section>`;
 }
 
 // ---------- ①-2 오늘 만들 원액 ----------
@@ -452,38 +430,32 @@ function dbPrep() {
     return Object.assign({ sub, stock, at: new Date() }, plan);
 }
 
-function dbPrepCard(p) {
+function dbPrepSection(p) {
     // 투약이 없는 날도 칸을 비워두지 않는다. 자리가 사라지면 '오늘은 없는' 것인지
     // '화면이 잘못된' 것인지 구분이 안 된다.
     if (!p) return `
-    <div class="card" style="background:var(--paper); border:1px dashed #B9B4A5;">
-        <div style="font-size:0.72rem; color:var(--ink-soft); letter-spacing:0.1em; font-weight:700;">조제 지시 · 사육실 가기 전</div>
-        <div style="font-size:1.02rem; font-weight:bold; color:var(--ink-soft); margin-top:5px;">
-            오늘 투약할 케이지가 없습니다 — 만들 원액 없음
-        </div>
-        <div style="font-size:0.78rem; color:var(--ink-soft); margin-top:4px;">
-            투약 구간에 들어간 케이지가 생기면 여기에 만들 양이 뜹니다.
-        </div>
-    </div>`;
+    <section class="dbx-sec">
+        ${dbHead('오늘 만들 원액')}
+        <div class="dbx-empty">투약 구간에 들어간 케이지가 없습니다 — 만들 원액 없음.</div>
+    </section>`;
+    const hhmm = `${String(p.at.getHours()).padStart(2, '0')}:${String(p.at.getMinutes()).padStart(2, '0')}`;
     return `
-    <div class="card" style="background:var(--ink); color:var(--paper); border-color:var(--ink);">
-        <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; opacity:0.8;">조제 지시 · 사육실 가기 전 · ${dbEsc(p.sub)} 원액</div>
-        ${p.plans.map(x => `
-        <div style="display:flex; align-items:baseline; gap:10px; margin:8px 0; border-bottom:1px solid rgba(250,249,245,0.18); padding-bottom:8px;">
-            <span style="font-size:0.9rem; opacity:0.85; min-width:110px;">물 <span class="mono">${x.fill}</span> mL 채우면</span>
-            <b class="mono" style="font-size:1.3rem; color:var(--stock-canary); white-space:nowrap;">가루 ${(x.makeCc * p.stock / 1000).toFixed(1)} g</b>
-            <span style="font-size:0.85rem; opacity:0.9;">· 총 <span class="mono">${x.makeCc}</span> mL 눈금까지</span>
-        </div>`).join('')}
-        <div style="font-size:0.8rem; opacity:0.9; margin-top:6px;">
-            <span class="mono">${String(p.at.getHours()).padStart(2, '0')}:${String(p.at.getMinutes()).padStart(2, '0')}</span> 계산 ·
-            투약 케이지 <span class="mono">${p.known.length + p.unknown.length}</span>개 · 원액 <span class="mono">${p.stock}</span> mg/mL · 30% 여유 포함
-            ${p.unknown.length ? ` · ${p.unknown.length}개(${p.unknown.map(u => dbEsc(u.number) + '번').join(', ')})는 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
+    <section class="dbx-sec dbx-prep">
+        <div class="dbx-h"><h2>오늘 만들 ${dbEsc(p.sub)} 원액</h2><span class="dbx-aside">사육실 가기 전</span></div>
+        <table class="dbx-prep-table">
+            <thead><tr><th>물 채울 양</th><th>가루</th><th>눈금</th></tr></thead>
+            <tbody>${p.plans.map(x => `
+            <tr><td class="mono">${x.fill} mL</td>
+                <td class="mono dbx-prep-g">${(x.makeCc * p.stock / 1000).toFixed(1)} g</td>
+                <td class="mono">${x.makeCc} mL</td></tr>`).join('')}
+            </tbody>
+        </table>
+        <div class="dbx-prep-note">
+            가루를 넣고 눈금까지 채웁니다. 주말·연휴 앞이면 많이 채우는 줄로.
+            <br><span class="mono">${hhmm}</span> 계산 · 투약 케이지 <span class="mono">${p.known.length + p.unknown.length}</span>개 · 원액 <span class="mono">${p.stock}</span> mg/mL · 30% 여유
+            ${p.unknown.length ? `<br>${p.unknown.map(u => dbEsc(u.number) + '번').join(', ')}은 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
         </div>
-        <div style="font-size:0.75rem; opacity:0.72; margin-top:5px;">
-            오늘 물을 얼마나 채울지에 따라 골라서 만드세요. 주말·연휴 앞이면 많이 채웁니다.
-            물에 녹이는 게 아니라 가루를 넣고 눈금까지 채웁니다.
-        </div>
-    </div>`;
+    </section>`;
 }
 
 // ---------- ② 조용히 망가지는 것 ----------
@@ -588,22 +560,47 @@ function dbAlerts() {
     return out;
 }
 
-function dbAlertCard(list) {
+// ---------- 확인 필요 : 기록 누락 · 체중 급감 · 섭취 이상을 한 목록으로 ----------
+// 손이 가야 하는 순서대로: 빨강(지금 확인) → 주황(챙겨 볼 것).
+function dbIssueItems(alerts, watch, intakeBad) {
+    const out = [];
+    alerts.forEach(a => out.push({ sev: a.level === 'red' ? 'bad' : 'warn', key: '', title: a.head, detail: [a.body] }));
+    watch.forEach(w => out.push({ sev: 'bad', rat: w.id, key: w.id,
+        title: '체중 감소', val: `${w.pct.toFixed(1)}%`,
+        sub: `${w.from.toFixed(0)} → ${w.to.toFixed(0)} g · 최근 ${DB_WATCH_DAYS}일 최고치 대비` }));
+    intakeBad.forEach(x => out.push({ sev: 'bad', key: `${x.n}번`, title: x.title, val: x.val,
+        detail: [x.rate, x.span, x.base, x.caution] }));
+    const rank = { bad: 0, warn: 1 };
+    return out.sort((a, b) => rank[a.sev] - rank[b.sev]);
+}
+
+function dbIssueSection(list) {
     if (!list.length) return `
-    <div class="card" style="background:var(--stock-green-soft); border:1px solid var(--approve);">
-        <b style="color:var(--approve);">짚어야 할 문제가 없습니다.</b>
-    </div>`;
+    <section class="dbx-sec">
+        ${dbHead('확인 필요')}
+        <div class="dbx-ok">이상 없음 — 기록 누락 · 체중 급감 · 섭취 이상 모두 기준 안입니다.</div>
+    </section>`;
+
+    const bad = list.filter(x => x.sev === 'bad').length;
+    const rows = list.map((x, i) => {
+        const head = `
+            <span class="dbx-mark ${x.sev}" aria-label="${x.sev === 'bad' ? '확인' : '주의'}"></span>
+            ${x.key ? `<span class="mono dbx-key">${dbEsc(x.key)}</span>` : ''}
+            <span class="dbx-text">${x.title}${x.sub ? `<span class="dbx-sub">${x.sub}</span>` : ''}</span>
+            ${x.val ? `<span class="mono dbx-val ${x.sev}">${x.val}</span>` : ''}`;
+        // 개체는 누르면 상세로, 나머지는 근거가 펼쳐진다
+        if (x.rat) return `
+            <div class="dbx-item"><button class="db-btn db-tap dbx-row" data-db-action="detail" data-rat="${dbEsc(x.rat)}"
+                    title="${dbEsc(x.rat)} 상세보기">${head}<svg class="dbx-go" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4 2l4 4-4 4" stroke="var(--ink-soft)" stroke-width="1.6" stroke-linecap="square"/></svg></button></div>`;
+        return dbFoldRow('i' + i, head,
+            (x.detail || []).filter(Boolean).map(t => `<div>${t}</div>`).join(''));
+    }).join('');
+
     return `
-    <div class="card">
-        <h4 style="margin:0 0 10px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">짚어야 할 것</h4>
-        ${list.map(a => `
-        <div style="padding:9px 11px; margin-bottom:7px; border-radius:2px;
-                    background:${a.level === 'red' ? 'var(--stock-pink-soft)' : 'var(--stock-canary-soft)'};
-                    border:1px solid ${a.level === 'red' ? 'var(--stock-pink)' : '#E3C55C'};">
-            <b style="color:${a.level === 'red' ? 'var(--stamp)' : '#7a5c00'};">${a.head}</b>
-            <div style="font-size:0.83rem; color:${a.level === 'red' ? '#7C2A30' : '#6B571C'}; margin-top:3px;">${a.body}</div>
-        </div>`).join('')}
-    </div>`;
+    <section class="dbx-sec">
+        ${dbHead(`확인 필요 <span class="mono dbx-count${bad ? ' bad' : ''}">${list.length}</span>`, '줄을 누르면 근거')}
+        <div class="dbx-items">${rows}</div>
+    </section>`;
 }
 
 // ---------- ③ 유심히 볼 개체 ----------
@@ -628,27 +625,6 @@ function dbWatchList() {
     });
     out.sort((a, b) => a.pct - b.pct);
     return out;
-}
-
-function dbWatchCard(list) {
-    return `
-    <div class="card">
-        <h4 style="margin:0 0 10px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">살펴볼 개체</h4>
-        ${!list.length ? `<div style="color:var(--ink-soft); font-size:0.88rem;">최근 ${DB_WATCH_DAYS}일 안에 체중이 ${DB_WATCH_DROP_PCT}% 넘게 빠진 개체가 없습니다.</div>`
-        : `<div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:8px;">최근 ${DB_WATCH_DAYS}일 최고치 대비 ${DB_WATCH_DROP_PCT}% 이상 감소</div>
-        ${list.slice(0, 10).map(w => `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;
-                    background:var(--stock-pink-soft); border:1px solid var(--stock-pink); border-radius:2px; padding:0 10px 0 4px;">
-            <button class="db-btn db-tap mono" data-db-action="detail" data-rat="${dbEsc(w.id)}"
-                    title="${dbEsc(w.id)} 상세보기"
-                    style="color:var(--ink); font-weight:600; padding:7px 6px; flex:1; text-decoration:underline; text-underline-offset:3px;">${dbEsc(w.id)}</button>
-            <span class="mono" style="font-size:0.86rem; color:#7C2A30; white-space:nowrap;">
-                ${w.from.toFixed(0)} → ${w.to.toFixed(0)} g
-                <b style="color:var(--stamp); margin-left:6px;">${w.pct.toFixed(1)}%</b>
-            </span>
-        </div>`).join('')}
-        ${list.length > 10 ? `<div style="font-size:0.82rem; color:var(--ink-soft); margin-top:6px;">외 ${list.length - 10}마리</div>` : ''}`}
-    </div>`;
 }
 
 // 이 값이 어느 시각부터 어느 시각까지의 기록인지 그대로 보여준다.
@@ -691,8 +667,8 @@ function dbIntakeIssues() {
 
         // ── 측정·기록 오류 ──────────────────────────────
         const neg = rows.find(r => typeof r.waterConsumed === 'number' && r.waterConsumed < 0);
-        if (neg) out.push({ n: cage.number, kind: 'bad',
-            msg: `섭취량이 음수 ${neg.waterConsumed.toFixed(1)} mL — 누수나 입력 확인`,
+        if (neg) out.push({ n: cage.number, kind: 'bad', type: 'neg',
+            title: '물 섭취량이 음수 — 누수·입력 확인', val: `${neg.waterConsumed.toFixed(1)} mL`,
             span: dbSpan(neg) });
 
         // ── 물·사료 각각 : 평소와 얼마나 다른가 ──────────
@@ -717,22 +693,25 @@ function dbIntakeIssues() {
             const off = dbOffFrom24(curRow.intervalHours);
             const near = dbNearStage(stages, curRow);      // 처치 시작 직후인가
 
-            let kind = null, msg = null;
+            let kind = null, type = null, title = null, val = null;
             if (cur < floor) {
                 // 절대 기준. 거의 안 먹거나 안 마시는 건 비율과 무관하게 봐야 한다.
-                kind = 'bad';
-                msg = `${subj} 거의 ${verb} 않았습니다 — 마리당 ${cur.toFixed(1)} ${unit}/day (평소 ${base.toFixed(1)})`;
+                kind = 'bad'; type = key + '-floor';
+                title = `${subj} 거의 ${verb} 않음`;
+                val = `${cur.toFixed(1)} ${unit}`;
             } else if (dev <= -DB_INTAKE_DROP_PCT) {
-                kind = 'bad';
-                msg = `${name} 섭취 감소 — 마리당 ${cur.toFixed(1)} ${unit}/day, 평소 ${base.toFixed(1)}보다 ${dev.toFixed(1)}%`;
+                kind = 'bad'; type = key + '-drop';
+                title = `${name} 섭취 감소`;
+                val = `${dev.toFixed(0)}%`;
             } else if (dev >= DB_INTAKE_RISE_PCT) {
-                kind = 'warn';
-                msg = `${name} 섭취 증가 — 마리당 ${cur.toFixed(1)} ${unit}/day, 평소 ${base.toFixed(1)}보다 +${dev.toFixed(1)}%`;
+                kind = 'warn'; type = key + '-rise';
+                title = `${name} 섭취 증가`;
+                val = `+${dev.toFixed(0)}%`;
             }
-            if (!msg) return;
+            if (!title) return;
 
-            out.push({ n: cage.number, kind,
-                msg,
+            out.push({ n: cage.number, kind, type, title, val,
+                rate: `마리당 ${cur.toFixed(1)} ${unit}/day · 평소 ${base.toFixed(1)}`,
                 span: dbSpan(curRow) + ((curRow.flags || []).includes('수술일') ? ' · 수술일 구간' : ''),
                 base: `비교 기준 : ${prevRows.map(r => r[key].toFixed(1)).join(' · ')} 의 평균`,
                 caution: [
@@ -758,14 +737,18 @@ function dbIntakeIssues() {
             // 그 물로 다음 방문까지 버텨야 하는 건 같으므로 판정은 그대로 두고 말만 바꾼다.
             const kept = (latest.noWater !== undefined && latest.noWater !== null)
                 ? !!latest.noWater : !!latest.noRefill;
-            if (have > 0 && need > have * 0.9) out.push({ n: cage.number, kind: dow === 5 ? 'bad' : 'warn',
-                msg: `${gap}일치 예상 ${need.toFixed(0)} mL > ${kept ? '남은' : '채운'} ${have.toFixed(1)} mL — 마를 수 있음`,
+            // 판정은 '예상이 통 양의 90%를 넘으면'이다. 예상이 통보다 적은데 '>'로 적어 틀린 식이 보였다 (2026-12-02)
+            if (have > 0 && need > have * 0.9) out.push({ n: cage.number, kind: dow === 5 ? 'bad' : 'warn', type: 'dry',
+                title: '물이 다음 방문 전에 마를 수 있음',
+                val: `${need.toFixed(0)} / ${have.toFixed(0)} mL`,
+                rate: `${gap}일치 예상 ${need.toFixed(0)} mL · ${kept ? '남은' : '채운'} 물 ${have.toFixed(1)} mL`
+                    + (need >= have ? ' — 예상이 더 많습니다' : ` — 여유 ${((have - need) / have * 100).toFixed(0)}%뿐`),
                 span: `${latest.dateStr} ${kept ? '잔량 확인(물 안 감)' : '채움'} · 마리당 ${recent.toFixed(1)} mL/day × ${occ}마리 × ${gap}일`,
                 base: `추정에 쓴 값 : ${src.map(r => r.waterPerCapita.toFixed(1)).join(' · ')}` });
         }
     });
 
-    out.sort((a, b) => (a.kind === b.kind ? a.n - b.n : (a.kind === 'bad' ? -1 : 1)));
+    out.sort((a, b) => (a.kind === b.kind ? Number(a.n) - Number(b.n) : (a.kind === 'bad' ? -1 : 1)));
     return out;
 }
 
@@ -789,7 +772,7 @@ function dbCageStages(cageId) {
             const d = dbShift(base, Number(rule.startOffset) || 0);
             if (!start || d < start) start = d;
         });
-        if (start) out.push({ date: start, label: rule.substance });
+        if (start) out.push({ date: start, label: `${rule.substance} 시작` });
         // 끝나는 규칙(G3 고염식 중단 · BAPN free base 종료)도 섭취가 바뀌는 처치 시점이다
         const end = (rule.endAnchor && rule.endAnchor !== 'end') ? doseRuleWindow(rule, occ).end : null;
         if (end) out.push({ date: end, label: `${rule.substance} 종료` });
@@ -797,65 +780,55 @@ function dbCageStages(cageId) {
     return out;
 }
 
-// 이 구간이 처치 시작을 품고 있거나 그 직후인가.
+// 이 구간이 처치 시점(시작·종료)을 품고 있거나 그 직후인가.
 // 고염식을 막 넣은 날 섭취가 흔들리는 건 이상이 아니라 예정된 일이다.
+// 아직 오지 않은 처치일은 제외한다 — 예전 식은 미래 날짜도 차이가 음수라 통과해서
+// 12/2 화면에 'BAPN 종료(12/14) 직후'처럼 떴다 (2026-12-02)
 function dbNearStage(stages, row) {
     if (!stages.length || !row.dateStr) return null;
     const from = row.intervalHours
         ? dbShift(row.dateStr, -Math.ceil(row.intervalHours / 24)) : row.dateStr;
-    const hit = stages.find(st => st.date >= from
-        && dbDiffDays(st.date, row.dateStr) <= DB_STAGE_ECHO_DAYS);
-    return hit ? `${hit.label} 시작(${hit.date})` : null;
+    const lo = from < dbShift(row.dateStr, -DB_STAGE_ECHO_DAYS) ? from : dbShift(row.dateStr, -DB_STAGE_ECHO_DAYS);
+    const hit = stages.filter(st => st.date <= row.dateStr && st.date >= lo)
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+    return hit ? `${hit.label}(${hit.date})` : null;
 }
 
-function dbIntakeCard(list) {
-    if (!list.length) return `
-    <div class="card">
-        <h4 style="margin:0 0 10px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">섭취량 점검</h4>
-        <div style="color:var(--ink-soft); font-size:0.88rem;">이상이 감지된 케이지가 없습니다.</div>
-    </div>`;
-
-    // 케이지가 24개까지 늘어나므로 기본은 한 줄. 누르면 근거를 펼친다.
-    const bad = list.filter(x => x.kind === 'bad').length;
+// ---------- 참고 : 기준은 넘었지만 예정된 변화일 수 있는 것 ----------
+// 같은 종류(사료 증가 등)는 한 줄로 묶는다. 전환일처럼 여러 케이지가 한꺼번에 바뀌는 날
+// 케이지마다 한 줄씩 24줄이 쌓이던 것을 3~4줄로.
+function dbNoteSection(list) {
+    if (!list.length) return '';
+    const groups = {};
+    list.forEach(x => (groups[x.type] = groups[x.type] || { title: x.title, items: [] }).items.push(x));
+    const rows = Object.entries(groups).map(([type, g]) => {
+        const head = `
+            <span class="dbx-mark warn" aria-hidden="true"></span>
+            <span class="dbx-text">${g.title}
+                <span class="dbx-sub">${g.items.map(x => `<span class="mono">${dbEsc(x.n)}</span>`).join(' <span class="dbx-sep">·</span> ')}번</span></span>
+            <span class="mono dbx-val">${g.items.length}<span class="dbx-unit">개</span></span>`;
+        const detail = g.items.map(x => `
+            <div class="dbx-note-line">
+                <span class="mono dbx-key">${dbEsc(x.n)}번</span>
+                <span class="mono dbx-val warn">${x.val}</span>
+                <span>${[x.rate, x.caution].filter(Boolean).join(' · ')}</span>
+            </div>`).join('');
+        return dbFoldRow('n-' + type, head, detail);
+    }).join('');
     return `
-    <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:3px double var(--ink); padding-bottom:6px;">
-            <h4 style="margin:0; color:var(--ink);">섭취량 점검</h4>
-            <span style="font-size:0.8rem; color:var(--ink-soft);">
-                ${list.length}건${bad ? ` · 확인 필요 ${bad}건` : ''} · 줄을 누르면 근거가 열립니다
-            </span>
-        </div>
-        ${list.map((x, i) => `
-        <div style="border-bottom:1px solid var(--rule);">
-            <button id="db-row-${i}" class="db-btn db-tap" data-db-action="toggle" data-idx="${i}"
-                    aria-expanded="false" aria-controls="db-detail-${i}"
-                    style="display:flex; gap:9px; align-items:baseline; width:100%; padding:8px 4px;">
-                <b class="mono" style="color:${x.kind === 'bad' ? 'var(--stamp)' : '#b45309'}; min-width:44px;">${dbEsc(x.n)}번</b>
-                <span style="font-size:0.85rem; color:var(--ink); flex:1;">${x.msg}</span>
-                <svg class="db-caret" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
-                    <path d="M2 4l4 4 4-4" stroke="var(--ink-soft)" stroke-width="1.6" stroke-linecap="square"/>
-                </svg>
-            </button>
-            <div id="db-detail-${i}" class="db-fold"><div class="db-fold-inner" style="margin:0 0 8px 53px;">
-                ${x.span ? `<div style="font-size:0.78rem; color:var(--ink-soft);">${x.span}</div>` : ''}
-                ${x.base ? `<div style="font-size:0.78rem; color:var(--ink-soft);">${x.base}</div>` : ''}
-                ${x.caution ? `<div style="font-size:0.78rem; color:#b45309; margin-top:3px;">${x.caution}</div>` : ''}
-            </div></div>
-        </div>`).join('')}
-    </div>`;
+    <section class="dbx-sec">
+        ${dbHead(`참고 <span class="mono dbx-count">${list.length}</span>`, '기준은 넘었지만 대개 예정된 변화 · 종류별로 묶음')}
+        <div class="dbx-items">${rows}</div>
+    </section>`;
 }
 
-// 원장 접기: display 토글 대신 접혔다 펼쳐지는 높이 전환 + 근거 수치 스탬프 등장
+// 접기: display 토글 대신 접혔다 펼쳐지는 높이 전환
 function dbToggleRow(i) {
     const d = document.getElementById('db-detail-' + i);
     const b = document.getElementById('db-row-' + i);
     if (!d) return;
     const open = d.classList.toggle('open');
     if (b) b.setAttribute('aria-expanded', String(open));
-    if (open) {
-        const inner = d.querySelector('.db-fold-inner');
-        if (inner) { inner.classList.remove('stamp-in'); void inner.offsetWidth; inner.classList.add('stamp-in'); }
-    }
 }
 
 // ---------- ⑤-1 코호트가 어디까지 왔나 ----------
@@ -907,7 +880,7 @@ function dbStages(cohort) {
             const diff = dbDiffDays(start, today);
             // 끝이 있는 규칙(C14 BAPN free base · G3 고염식)은 끝난 뒤 '진행 중'이 계속 오르면 안 된다
             const end = (rule.endAnchor && rule.endAnchor !== 'end') ? doseRuleWindow(rule, target).end : null;
-            if (end && today >= end) { out.push({ label, state: 'done', text: `종료 (${end}부터 빠짐)` }); return; }
+            if (end && today >= end) { out.push({ label, state: 'done', text: `종료 ${end}` }); return; }
             out.push(diff >= 0
                 ? { label, state: 'on',   text: `진행 중 D+${diff}` }
                 : { label, state: 'wait', text: `D${diff} (${start})` });
@@ -950,79 +923,57 @@ function dbCohortSummary() {
     });
 }
 
-function dbCohortCard(list) {
+function dbCohortSection(list) {
     if (!list.length) return '';
-    return `
-    <div class="card">
-        <h4 style="margin:0 0 10px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">진행 중 코호트</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:9px;">
-            최근 2주 기록 기준 · 제외 구간(이상 · MR/BP · 재실변동 · 사망)은 빼고 평균냈습니다
+    const stateTxt = { on: '진행 중', done: '완료', partial: '일부', wait: '대기' };
+    return list.map(c => `
+    <section class="dbx-sec">
+        <div class="dbx-h">
+            <h2><button class="db-btn dbx-titlelink" data-db-action="go" data-view="cohort" title="코호트 분석 열기">Cohort ${dbEsc(c.cohort)}</button></h2>
+            <span class="dbx-aside mono">생존 ${c.alive}/${c.total} · ${c.podTxt}</span>
         </div>
-        ${list.map(c => `
-        <div style="padding:10px 0; border-top:1px solid var(--rule);">
-            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
-                <button class="db-btn db-tap" data-db-action="go" data-view="cohort"
-                        title="코호트 분석 열기"
-                        style="font-size:1.02rem; color:var(--ink); font-weight:800; text-decoration:underline; text-underline-offset:3px;">Cohort ${dbEsc(c.cohort)}</button>
-                <span class="mono" style="font-size:0.85rem; color:var(--ink-soft);">생존 ${c.alive} / ${c.total}</span>
-                <span class="mono" style="font-size:0.85rem; color:var(--ink-soft);">${c.podTxt}</span>
-            </div>
-            ${c.stages.length ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-                ${c.stages.map(st => {
-                    // 원장 셀(스톡 색은 면 전용): 상태는 잉크 계열 글자색과 괘선 스타일로 구분
-                    const col = st.state === 'on' ? 'var(--ink-blue)'
-                              : st.state === 'done' ? 'var(--ink)'
-                              : st.state === 'partial' ? '#7A5C00'
-                              : 'var(--ink-soft)';
-                    return `<span style="padding:4px 10px; background:var(--sheet); color:${col};
-                        border:1px ${st.state === 'wait' ? 'dashed' : 'solid'} ${st.state === 'wait' ? 'var(--rule)' : 'var(--ink)'}; border-radius:2px; font-size:0.8rem;">
-                        <b>${dbEsc(st.label)}</b> <span class="mono" style="opacity:0.92;">${st.text}</span></span>`;
-                }).join('')}
-            </div>` : ''}
-            ${c.groups.length ? `<div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${c.groups.map(g => `
-                <div style="padding:6px 11px; background:var(--paper); border:1px solid var(--rule); border-radius:2px;">
-                    <b style="font-size:0.85rem; color:var(--ink);">${dbEsc(g.g)}</b>
-                    <span class="mono" style="font-size:0.83rem; color:var(--ink-soft); margin-left:7px;">
-                        물 ${g.water !== null ? g.water.toFixed(1) : '-'} · 사료 ${g.food !== null ? g.food.toFixed(1) : '-'}
-                        <span style="color:var(--ink-soft); font-family:var(--font-ui);">/마리·일</span>
-                    </span>
-                </div>`).join('')}
-            </div>` : `<div style="font-size:0.84rem; color:var(--ink-soft);">최근 급여 기록이 없습니다.</div>`}
-        </div>`).join('')}
-    </div>`;
+        ${c.stages.length ? `
+        <div class="dbx-stages">
+            ${c.stages.map(st => `
+            <div class="dbx-stage ${st.state}">
+                <span class="dbx-stage-name">${dbEsc(st.label)}</span>
+                <span class="dbx-stage-txt" title="${stateTxt[st.state] || ''}">${dbEsc(st.text)}</span>
+            </div>`).join('')}
+        </div>` : ''}
+        ${c.groups.length ? `
+        <table class="dbx-gtable">
+            <thead><tr><th>군</th><th>물 <span>mL</span></th><th>사료 <span>g</span></th></tr></thead>
+            <tbody>${c.groups.map(g => `
+            <tr><td>${dbEsc(g.g)}</td>
+                <td class="mono">${g.water !== null ? g.water.toFixed(1) : '–'}</td>
+                <td class="mono">${g.food !== null ? g.food.toFixed(1) : '–'}</td></tr>`).join('')}
+            </tbody>
+        </table>
+        <div class="dbx-sub">마리당 하루 · 최근 2주 · 이상·MR/BP·재실변동·사망 구간 제외</div>`
+        : `<div class="dbx-empty">최근 급여 기록이 없습니다.</div>`}
+    </section>`).join('');
 }
 
 
 // ---------- 어시스턴트 ----------
 // 떠 있는 챗봇 버튼은 아무도 안 눌렀다. 매일 여는 첫 화면에 칸으로 상주시킨다.
 // 파이프라인은 ai_assistant.js 그대로 — 데이터 조회 + 운영지침 근거 절차 답변.
-function dbAiCard() {
+function dbAiSection() {
     if (typeof sendAiMessageFrom !== 'function') return '';
-    const chip = q => `<button class="db-tap" data-db-action="ask" data-q="${dbEsc(q)}"
-        style="border:1px solid var(--rule); background:var(--paper); border-radius:2px; padding:6px 12px;
-               font-size:0.78rem; color:var(--ink-soft); cursor:pointer;">${dbEsc(q)}</button>`;
+    const ask = q => `<button class="db-btn dbx-ask" data-db-action="ask" data-q="${dbEsc(q)}">${dbEsc(q)}</button>`;
     return `
-    <div class="card">
-        <h4 style="margin:0 0 4px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">어시스턴트</h4>
-        <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:9px;">
-            데이터를 찾아주고, 절차는 운영지침에 근거해 답합니다. 투약량 계산은 하지 않습니다 — 그건 조제 지시 카드가 정확합니다.
-        </div>
-        <div id="db-ai-messages" style="max-height:260px; overflow-y:auto; margin-bottom:9px;"></div>
-        <div style="display:flex; gap:7px;">
-            <input type="text" id="db-ai-input" placeholder="예: 최근 체중 많이 빠진 애 / 사료 오늘 갈아야 해?"
-                   style="flex:1; height:40px; padding:0 11px; border:1px solid var(--rule); border-radius:2px;"
+    <section class="dbx-sec">
+        ${dbHead('어시스턴트', '기록 찾기 · 운영지침 질문 (투약량 계산은 위 원액 표)')}
+        <div id="db-ai-messages" class="dbx-ai-log"></div>
+        <div class="dbx-ai-bar">
+            <input type="text" id="db-ai-input" placeholder="예: 최근 체중 많이 빠진 애"
                    onkeypress="if(event.key==='Enter') sendAiMessageFrom('db-ai-input','db-ai-messages')">
-            <button class="btn-small btn-blue" style="height:40px; padding:0 16px;"
-                    onclick="sendAiMessageFrom('db-ai-input','db-ai-messages')">질문</button>
+            <button class="btn-small btn-blue" onclick="sendAiMessageFrom('db-ai-input','db-ai-messages')">질문</button>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-            ${chip('체중 많이 빠진 애 5마리')}
-            ${chip('사료는 언제 갈아?')}
-            ${chip('물통 번호가 지워졌어')}
-            ${chip('체중만 재는 날 뭐 체크해?')}
+        <div class="dbx-asks">
+            ${ask('체중 많이 빠진 애 5마리')}${ask('사료는 언제 갈아?')}${ask('물통 번호가 지워졌어')}${ask('체중만 재는 날 뭐 체크해?')}
         </div>
-    </div>`;
+    </section>`;
 }
 
 function dbAiAsk(q) {
