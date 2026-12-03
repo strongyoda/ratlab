@@ -422,12 +422,39 @@ function dbPrep() {
         const rows = (doseFeeds || feeds).filter(f => String(f.cageId) === String(cage.id));
         const bw = prepCageBW(occ, lastFeed[String(cage.id)], latestW);
         const c = prepCoefFor({ rule, cfg, occ, rows, bw, today });
-        items.push(Object.assign({ number: cage.number }, c));
+        // 오늘 이 케이지 물을 갈아야 하나 (global.js waterChangeVerdict) — 원액을 만들지 정하는 데 쓴다
+        const v = waterChangeVerdict({ rows, baseRows: doseBaseRows(rows, cfg, occ, today).rows, n: occ.length, today,
+                                       housing: cfg.housing, target: Number(rule.value) || 0, newK: c.k });
+        items.push(Object.assign({ number: cage.number, verdict: v }, c));
     });
 
     const plan = prepPlans(items, stock, housing);
     if (!plan) return null;
-    return Object.assign({ sub, stock, at: new Date() }, plan);
+    return Object.assign({ sub, stock, at: new Date(), today: dbPrepToday(items, stock) }, plan);
+}
+
+// 오늘 갈 케이지만 추천 채움량으로 갈 때 만들 양 (2026-12-03).
+// 「갈아야 함」+「가는 게 좋음」 케이지 + 여분(「그냥 둬도 됨」 중 물이 가장 아슬아슬한 2개).
+// 어림이라 가 보면 더 마신 케이지가 있을 수 있고, 원액은 사육실에서 못 만든다 — 그래서 0개여도 여분은 적는다.
+// 남은 원액은 냉장 보관해 이어 쓰므로 여분은 크게 버려지지 않는다.
+const DB_PREP_SPARE = 2;
+function dbPrepToday(items, stock) {
+    if (!stock || !items.length) return null;
+    const known = items.filter(it => it.k > 0);
+    const avgK = known.length ? known.reduce((a, it) => a + it.k, 0) / known.length : 0;
+    if (!(avgK > 0)) return null;
+    const mgFor = (k, fill) => (k < stock) ? (k * fill) / (1 - k / stock) : k * fill;
+    const kOf = it => it.k > 0 ? it.k : avgK;
+    const fillOf = it => (it.verdict && it.verdict.recFill) || 700;
+    const pick = kind => items.filter(it => (it.verdict ? it.verdict.kind : 'must') === kind);
+    const must = pick('must'), better = pick('better'), skip = pick('skip');
+    const go = must.concat(better);
+    const spare = skip.slice().sort((a, b) => (a.verdict.slack ?? 9) - (b.verdict.slack ?? 9)).slice(0, DB_PREP_SPARE);
+    const mg = go.reduce((a, it) => a + mgFor(kOf(it), fillOf(it)), 0);
+    const spareMg = spare.reduce((a, it) => a + mgFor(kOf(it), fillOf(it)), 0);
+    const cc = (mg + spareMg) / stock;
+    return { must, better, skip, spare, needCc: mg / stock, spareCc: spareMg / stock,
+             makeCc: (mg + spareMg) > 0 ? makeVolume(cc) : 0 };
 }
 
 function dbPrepSection(p) {
@@ -442,6 +469,7 @@ function dbPrepSection(p) {
     return `
     <section class="dbx-sec dbx-prep">
         <div class="dbx-h"><h2>오늘 만들 ${dbEsc(p.sub)} 원액</h2><span class="dbx-aside">사육실 가기 전</span></div>
+        ${dbPrepTodayBlock(p)}
         <table class="dbx-prep-table">
             <thead><tr><th>물 채울 양</th><th>가루</th><th>눈금</th></tr></thead>
             <tbody>${p.plans.map(x => `
@@ -456,6 +484,33 @@ function dbPrepSection(p) {
             ${p.unknown.length ? `<br>${p.unknown.map(u => dbEsc(u.number) + '번').join(', ')}은 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
         </div>
     </section>`;
+}
+
+// 「오늘 물 갈 케이지 예상」 — 원액을 만들지, 빈손으로 갈지 (global.js waterChangeVerdict)
+function dbPrepTodayBlock(p) {
+    const t = p.today;
+    if (!t) return '';
+    const kv = (k, v) => `<div class="dbx-kv"><span class="dbx-k">${k}</span><div>${v}</div></div>`;
+    const sep = ' <span class="dbx-sep">·</span> ';
+    const why = it => `<span class="mono">${dbEsc(it.number)}번</span>` +
+        (it.verdict && it.verdict.reasons.length ? ` <span class="dbx-soft">${it.verdict.reasons.map(dbEsc).join(', ')}</span>` : '');
+    const nums = list => list.map(it => `<span class="mono">${dbEsc(it.number)}</span>`).join(sep);
+    const go = t.must.length + t.better.length, all = go + t.skip.length;
+    const g = cc => (cc * p.stock / 1000).toFixed(1);
+    const rows = [
+        kv('오늘 물 갈기', `<span class="mono dbx-big">${go}<span class="dbx-soft"> / ${all}</span></span>
+            <span class="dbx-soft">투약 케이지 중 갈 것으로 예상</span>`),
+        t.must.length ? kv('갈아야 함', t.must.map(why).join('<br>')) : '',
+        t.better.length ? kv('가는 게 좋음', t.better.map(why).join('<br>')) : '',
+        t.skip.length ? kv('둬도 됨', nums(t.skip) + `<span class="dbx-sub">가서 잔량을 재고 「물 그대로 둠」으로 저장</span>`) : '',
+        kv('만들 양', t.makeCc > 0
+            ? `${go ? '' : '<b>안 만들어도 됩니다.</b> 챙기려면 '}가루 <b class="mono">${g(t.makeCc)} g</b> · 눈금 <b class="mono">${t.makeCc} mL</b>
+               <span class="dbx-sub">${go ? `갈 케이지를 추천 채움량(다음 출근일까지)으로 채울 때 ${t.needCc.toFixed(1)} mL` : ''}${t.spare.length
+                   ? `${go ? ' + ' : ''}여분 ${nums(t.spare)}번분 ${t.spareCc.toFixed(1)} mL (그냥 둬도 될 케이지 중 물이 제일 빠듯한 ${t.spare.length}개)` : ''} · 30% 여유</span>`
+            : `<b>안 만들어도 됩니다.</b>`)
+    ].filter(Boolean);
+    return `<div class="dbx-list" style="margin-bottom:12px;">${rows.join('')}</div>
+        <div class="dbx-sub" style="margin:0 0 6px;">전부 갈 때</div>`;
 }
 
 // ---------- ② 조용히 망가지는 것 ----------
@@ -723,7 +778,15 @@ function dbIntakeIssues() {
 
         // ── 주말 대비 : 채운 물로 다음 방문까지 버티는가 ──
         const latest = rows[0];
-        const wclean = rows.filter(r => dbUsableRow(r) && r.waterPerCapita > 0);
+        let wclean = rows.filter(r => dbUsableRow(r) && r.waterPerCapita > 0);
+        // 고염식을 끊은 케이지는 끊은 뒤 구간만 (위 섭취 감소 판정과 같은 이유). 끊기 전 마리당 130~215 mL로
+        // 어림하면 끊은 뒤 20~40 mL만 마시는 G3 케이지가 매일 '마를 수 있음'으로 떴다 (2026-12-03, B2 8·10번)
+        const occD = dbOccupants(cid);
+        const dietD = doseDietResetDate(dbData.configs[String((occD[0] || {}).cohort)], occD, today);
+        if (dietD && latest && latest.dateStr > dietD) {
+            const post = wclean.filter(r => r.dateStr > dietD);
+            if (post.length) wclean = post;
+        }
         if (latest && wclean.length) {
             const dow = new Date(latest.dateStr + 'T00:00:00').getDay();
             // 다음 방문까지 버틸 일수 + 그다음 정규 교체까지. 연휴 앞이면 4~5일 (global.js labNextVisitGap)

@@ -1230,6 +1230,70 @@ function weekendWaterOutlook(rows, n, housing, today) {
     return { pc, fill, days, need, short: days < need };
 }
 
+// ── 오늘 이 케이지 물을 갈아야 하나 (2026-12-03 사용자 요청) ──
+// 요즘은 월수금 고정이 아니라 물이 많이 남았으면 그냥 둔다. 라운드 전에 대시보드에서
+// "오늘 갈 케이지가 몇 개인가 → 원액을 만들지, 빈손으로 갈지"를 정하려고 쓴다. 판정은 어림이다.
+//  · must  (갈아야 함) — ① 남았을 물(마지막에 달아 둔 양 − 그 뒤 마셨을 양)로 다음 출근일까지 못 버팀
+//                        (필요량 = 마리당 최근 최대 × 마리 × 일수 × 여유 1.3 + 바닥 50 mL, cage_input.js 채울 물 추천과 같은 식)
+//                        ② 다음 출근일이면 마지막으로 간 지 4일을 넘김 (위생 — 금요일엔 월요일까지 친다)
+//                        ③ 투약 중인데 통에 약이 없음 (투약 시작일 등)
+//  · better (가는 게 좋음) — 마지막 구간 도달량이 목표의 60% 미만(또는 150% 초과)이고, 오늘 새로 타면
+//                        농도가 지금 통보다 25% 이상 움직이는 케이지. 안 갈면 지금 농도가 그대로 이어지고
+//                        부족분 보정도 물을 갈 때만 들어간다.
+//  · skip  (그냥 둬도 됨)
+// ctx: { rows(이 케이지 급여 기록), baseRows(농도 기준 행 — doseBaseRows, 없으면 rows), n(마리), today,
+//        housing, target(mg/kg/일), newK(오늘 새로 탈 농도 mg/mL — prepCoefFor 의 k) }
+const WATER_MAX_AGE_DAYS = 4;
+const WATER_REC_MARGIN = 1.3, WATER_REC_RESERVE = 50;
+const WATER_DOSE_LOW = 0.6, WATER_DOSE_HIGH = 1.5, WATER_CONC_MOVE = 1.25;
+function waterChangeVerdict(ctx) {
+    const { rows, baseRows, n, today, housing, target, newK } = ctx || {};
+    const days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+    const atMs = r => (r.at && r.at.toMillis ? r.at.toMillis() : 0) || new Date(r.dateStr + 'T12:00:00').getTime();
+    const asc = (rows || []).filter(r => r.dateStr && r.dateStr < today).sort((a, b) => atMs(a) - atMs(b));
+    if (!asc.length || !(n > 0)) return null;
+    const kept = r => (r.noWater !== undefined && r.noWater !== null) ? !!r.noWater : !!r.noRefill;
+    const latest = asc[asc.length - 1];
+    const lastFill = asc.slice().reverse().find(r => !kept(r) && Number(r.waterGiven) > 0) || null;
+    const gap = labNextVisitGap(today);
+    const age = lastFill ? days(lastFill.dateStr, today) : null;
+
+    const pc = recentWaterPc(baseRows || asc, { includeWeekend: true, today,
+        windowDays: Number((housing || {}).doseWindowDays) || 0 });
+    const have = Number(latest.waterGiven) || 0;
+    const left = pc ? have - pc * n * days(latest.dateStr, today) : null;
+    const need = pc ? pc * n * gap * WATER_REC_MARGIN + WATER_REC_RESERVE : null;
+
+    // 지금 통 농도 = 마지막으로 채운 통 (metDoseIntervals 와 같은 부피 기준)
+    let conc = null;
+    if (lastFill) {
+        const vol = (typeof lastFill.fillWater === 'number') ? Number(lastFill.waterGiven)
+                                                             : Number(lastFill.waterGiven) + (Number(lastFill.doseCc) || 0);
+        conc = vol > 0 ? (Number(lastFill.doseMg) || 0) / vol : null;
+    }
+    const iv = metDoseIntervals(asc).filter(x => x.usable);
+    const lastDose = iv.length ? iv[iv.length - 1].dose : null;
+    const ratio = (lastDose !== null && target > 0) ? lastDose / target : null;
+    const move = (conc > 0 && newK > 0) ? newK / conc : null;
+
+    const must = [], better = [];
+    if (left !== null && left < need) must.push(`남았을 물 약 ${Math.max(0, left).toFixed(0)} mL — 다음 출근까지 ${need.toFixed(0)} mL 필요`);
+    if (age !== null && age + gap > WATER_MAX_AGE_DAYS) must.push(gap > 1 ? `간 지 ${age}일 — 안 갈면 다음 출근 때 ${age + gap}일` : `간 지 ${age}일`);
+    if (!(conc > 0)) must.push('통에 약이 없음');
+    if (!must.length && ratio !== null && move !== null) {
+        if (ratio < WATER_DOSE_LOW && move >= WATER_CONC_MOVE)
+            better.push(`지난 구간 목표의 ${(ratio * 100).toFixed(0)}% — 새로 타면 농도 ×${move.toFixed(1)}`);
+        else if (ratio > WATER_DOSE_HIGH && move <= 1 / WATER_CONC_MOVE)
+            better.push(`지난 구간 목표의 ${(ratio * 100).toFixed(0)}% — 새로 타면 농도 ×${move.toFixed(2)}`);
+    }
+    const kind = must.length ? 'must' : better.length ? 'better' : 'skip';
+    // 남은 물 여유 (작을수록 아슬아슬) — '그냥 둬도 됨' 중 여분을 챙길 케이지를 고르는 데 쓴다
+    const slack = (left !== null && need > 0) ? left / need : null;
+    // 오늘 갈 때 추천 채움 (다음 출근일까지, 700 통 기준)
+    const recFill = pc ? Math.min(700, Math.ceil(need / 10) * 10) : 700;
+    return { kind, reasons: must.length ? must : better, pc, left, need, have, age, gap, conc, lastDose, ratio, move, slack, recFill };
+}
+
 // 조제 어림에서 케이지 하나의 예측 섭취량이 너무 낮으면 (채우는 물이 7일치를
 // 넘게 남을 값이면) 그 케이지의 계수를 버리고 다른 케이지 평균으로 메운다.
 // 계수는 섭취량의 역수라, 거부 케이지(마리당 1.3 mL) 하나가 전체 조제량을
