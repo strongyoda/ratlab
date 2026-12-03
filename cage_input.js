@@ -1086,6 +1086,7 @@ function ciRenderForm() {
                 <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:3px;">물 (mL)</div>
                 <input type="number" inputmode="decimal" value="${ciEsc(ciForm.waterGiven)}"
                        oninput="ciSet('waterGiven', this.value)" aria-label="채울 물 (밀리리터)" style="width:100%; height:42px;">`}
+                <div id="ci-fs-rec">${ciFillAdviceHtml()}</div>
             </div>
             ${showBottle ? `
             <div style="width:100px;">
@@ -1287,6 +1288,59 @@ function ciFillHint() {
     const h = (ciConfig && ciConfig.housing) || {};
     return ciForm.bottleSize === CI_BOTTLE_BIG ? (Number(h.bigFill) || CI_BOTTLE_BIG) : CI_BOTTLE_STD;
 }
+
+// ---------- 채울 물 추천 (2026-12-03, 메트포민 아끼기) ----------
+// 원액은 채운 물에 비례해 들어가므로, 다음에 물 갈 때까지 마실 만큼만 채우면 원액이 덜 든다.
+// 강제하지 않는다 — 4단계 칸 아래에 참고로만 보여 주고 사람이 대충 맞춘다. 조제 지시는 실제 채운 양으로 그대로 계산된다.
+// 모자라면 물이 마르므로 넉넉하게 잡는다.
+//  · 마리당 섭취 = 최근 최대(ciRecentPcAny — 주말 구간 포함, 고염식 끊은 케이지는 끊은 뒤 구간만)와
+//    방금 잰 이번 구간 중 큰 값
+//  · 여유 ×1.3. BP·처치·수술일 채움, 도착 때 물통 바닥, 고염식 끊은 주는 ×1.8
+//    (반동: 파일럿 BP 다음 구간 1.9배, B1 4번 끊은 뒤 29 → 60 mL)
+//  · 바닥 여유 50 mL를 더하고 10 mL 단위로 올림, 통 용량을 넘으면 용량까지
+//  · 두 갈래: 다음 출근일에 갈 때 / 그다음 출근일에 갈 때 (주말·공휴일은 global.js labNextVisitGap)
+const CI_REC_MARGIN = 1.3, CI_REC_MARGIN_HI = 1.8, CI_REC_RESERVE = 50;
+function ciFillAdvice() {
+    if (ciForm.noWater) return null;
+    const rule = ciGetMetforminRule();
+    const occ = ciOccupants(ciCurrent);
+    if (!rule || !occ.length || !occ.some(r => ciDoseWindow(r, rule) === 'on')) return null;
+    const n = occ.filter(r => !((ciForm.rats && ciForm.rats[r.ratId]) || {}).dead).length;
+    if (!n) return null;
+    const c = ciComputeIntake();
+    const flags = ciForm.flags || [];
+    const nowPc = (c && !c.tooShort && c.waterPc > 0 && !flags.includes('이상')) ? c.waterPc : 0;
+    const pc = Math.max(ciRecentPcAny[ciCurrent] || 0, ciRecentPc[ciCurrent] || 0, nowPc);
+    if (!(pc > 0)) return null;
+    const hi = flags.some(f => ['BP일', '처치일', '수술일'].includes(f))
+            || (ciForm.waterRemaining !== '' && Number(ciForm.waterRemaining) < 30)
+            || !!ciDietWin[ciCurrent];
+    const m = hi ? CI_REC_MARGIN_HI : CI_REC_MARGIN;
+    const today = ciDate || getTodayStr();
+    const cap = ciFillHint();
+    const opt = days => {
+        const raw = pc * n * days * m + CI_REC_RESERVE;
+        return { days, until: doseShift(today, days), mL: Math.min(cap, Math.ceil(raw / 10) * 10), short: raw > cap };
+    };
+    const d1 = labNextVisitGap(today);
+    const d2 = d1 + labNextVisitGap(doseShift(today, d1));
+    return { pc, n, m, hi, cap, opts: [opt(d1), opt(d2)] };
+}
+function ciFillAdviceHtml() {
+    const a = ciFillAdvice();
+    if (!a) return '';
+    const tare = ciTareOf(ciCurrent) > 0 ? ciFillTareOf() : 0;
+    const wd = ['일', '월', '화', '수', '목', '금', '토'];
+    const day = ds => `${wd[new Date(ds + 'T00:00:00').getDay()]} ${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}`;
+    const cell = o => `<span style="white-space:nowrap;">${day(o.until)}에 갈 거면 <b class="mono" style="color:var(--ink);">${o.mL}</b> mL` +
+        (tare > 0 ? ` <span class="mono">(${(tare + o.mL).toFixed(0)} g)</span>` : '') +
+        (o.short ? ` <span style="color:var(--stamp);">${a.cap} mL로 모자람${ciForm.bottleSize === CI_BOTTLE_BIG ? '' : ' — 1000 통'}</span>` : '') + `</span>`;
+    return `<div style="margin-top:6px; padding:6px 8px; background:var(--paper); border:1px dashed var(--rule); border-radius:2px;
+                font-size:0.76rem; color:var(--ink-soft); line-height:1.6;">
+        <b style="color:var(--ink);">추천 채움</b> ${a.opts.map(cell).join(' · ')}<br>
+        마리당 <span class="mono">${a.pc.toFixed(0)}</span> mL/일 × ${a.n}마리 × 여유 ${a.m}${a.hi ? ' (반동 대비)' : ''} + 바닥 ${CI_REC_RESERVE} mL · 참고용, 원액은 실제 채운 양으로 계산
+    </div>`;
+}
 function ciBottleSizeRow(lastBig) {
     const h = (ciConfig && ciConfig.housing) || {};
     const big = ciForm.bottleSize === CI_BOTTLE_BIG;
@@ -1368,6 +1422,8 @@ function ciSyncDerived() {
     set('ci-fs-tare', ciFillTareOf() + ' g');
     set('ci-fs-near', (ciFillTareOf() + ciFillHint()).toFixed(0));
     const tn = document.getElementById('ci-fs-tarenote'); if (tn) tn.hidden = Number(ciForm.newTare) > 0;
+    // 채울 물 추천 — 1단계 잔량(이번 구간)·체중 입력에 따라 바뀐다
+    const rec = document.getElementById('ci-fs-rec'); if (rec) rec.innerHTML = ciFillAdviceHtml();
     set('ci-nr-wr', (ciForm.waterRemaining || '-') + ' g');
     set('ci-nr-fr', (ciForm.foodRemaining || '-') + ' g');
 }
