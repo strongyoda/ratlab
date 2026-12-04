@@ -1305,6 +1305,13 @@ function ciFillAdvice() {
     const rule = ciGetMetforminRule();
     const occ = ciOccupants(ciCurrent);
     if (!rule || !occ.length || !occ.some(r => ciDoseWindow(r, rule) === 'on')) return null;
+    return ciWaterNeed();
+}
+// 다음 출근일까지 필요한 물 — 투약 여부와 상관없이 모든 케이지 (물통 고르기 안내에도 쓴다, 2026-12-04)
+function ciWaterNeed() {
+    if (ciForm.noWater) return null;
+    const occ = ciOccupants(ciCurrent);
+    if (!occ.length) return null;
     const n = occ.filter(r => !((ciForm.rats && ciForm.rats[r.ratId]) || {}).dead).length;
     if (!n) return null;
     const c = ciComputeIntake();
@@ -1324,7 +1331,26 @@ function ciFillAdvice() {
     };
     const d1 = labNextVisitGap(today);
     const d2 = d1 + labNextVisitGap(doseShift(today, d1));
-    return { pc, n, m, hi, cap, opts: [opt(d1), opt(d2)] };
+    return { pc, n, m, hi, cap, opts: [opt(d1), opt(d2)], need1: pc * n * d1 * m + CI_REC_RESERVE, bare1: pc * n * d1 };
+}
+// 새 통 고르기 안내 — 다음 출근일까지 마실 양이 700 통을 넘으면 1000 통 (2026-12-04 사용자 요청: 금요일에 어느 케이지가 1000인지)
+// 대시보드 「챙길 물통」과 같은 식(global.js waterBottleFor). 단 여기선 방금 잰 이번 구간·반동 여유 1.8도 들어가서
+// 대시보드보다 조금 클 수 있다 — 사육실에서 보는 이쪽이 최신이다.
+function ciBottleRecHtml() {
+    const a = ciWaterNeed();
+    if (!a) return '';
+    const b = waterBottleFor(a.need1, ciConfig && ciConfig.housing, a.bare1);
+    const o = a.opts[0];
+    const wd = ['일', '월', '화', '수', '목', '금', '토'];
+    const until = `${wd[new Date(o.until + 'T00:00:00').getDay()]} ${Number(o.until.slice(5, 7))}/${Number(o.until.slice(8, 10))}`;
+    const picked = ciForm.bottleSize === CI_BOTTLE_BIG ? 1000 : 700;
+    const wrong = b.bottle === 1000 && picked !== 1000;
+    return `<div style="font-size:0.78rem; margin:-4px 0 10px 62px; color:${wrong ? 'var(--stamp)' : 'var(--ink-soft)'};">
+        ${until}까지 ${o.days}일 약 <b class="mono">${Math.ceil(a.need1 / 10) * 10}</b> mL →
+        <b>${b.bottle} 통</b>${wrong ? ' 쓰세요' : (b.bottle === 700 ? '으로 충분' : '')}
+        ${b.short ? ` <span style="color:var(--stamp);">· 1000 통 가득도 모자랄 수 있음 — ${o.days > 1 ? '쉬는 날 들러 볼 것' : '내일 일찍 볼 것'}</span>` : ''}
+        <span style="color:var(--ink-soft);">(마리당 ${a.pc.toFixed(0)} mL × ${a.n}마리 × 여유 ${a.m} + ${CI_REC_RESERVE})</span>
+    </div>`;
 }
 function ciFillAdviceHtml() {
     const a = ciFillAdvice();
@@ -1361,6 +1387,7 @@ function ciBottleSizeRow(lastBig) {
             ${btn(CI_BOTTLE_STD, '700 통')}${btn(CI_BOTTLE_BIG, '1000 통')}
             <span style="font-size:0.75rem; color:var(--ink-soft);">주말·연휴처럼 오래 버텨야 할 때 1000</span>
         </div>
+        <div id="ci-bottle-rec">${ciBottleRecHtml()}</div>
         <div style="display:flex; align-items:center; gap:10px; margin:0 0 4px;">
             <span style="width:52px; font-size:0.85rem; color:var(--ink-soft);">빈 통</span>
             <input type="number" step="any" inputmode="decimal" id="ci-newtare" value="${ciEsc(ciForm.newTare)}"
@@ -1424,6 +1451,7 @@ function ciSyncDerived() {
     const tn = document.getElementById('ci-fs-tarenote'); if (tn) tn.hidden = Number(ciForm.newTare) > 0;
     // 채울 물 추천 — 1단계 잔량(이번 구간)·체중 입력에 따라 바뀐다
     const rec = document.getElementById('ci-fs-rec'); if (rec) rec.innerHTML = ciFillAdviceHtml();
+    const brec = document.getElementById('ci-bottle-rec'); if (brec) brec.innerHTML = ciBottleRecHtml();
     set('ci-nr-wr', (ciForm.waterRemaining || '-') + ' g');
     set('ci-nr-fr', (ciForm.foodRemaining || '-') + ' g');
 }

@@ -1248,7 +1248,7 @@ function weekendWaterOutlook(rows, n, housing, today) {
 //                        부족분 보정도 물을 갈 때만 들어간다.
 //  · skip  (그냥 둬도 됨)
 // ctx: { rows(이 케이지 급여 기록), baseRows(농도 기준 행 — doseBaseRows, 없으면 rows), n(마리), today,
-//        housing, target(mg/kg/일), newK(오늘 새로 탈 농도 mg/mL — prepCoefFor 의 k) }
+//        housing, target(mg/kg/일), newK(오늘 새로 탈 농도 mg/mL — prepCoefFor 의 k), dosed(기본 true) }
 const WATER_MAX_AGE_DAYS = 4;
 const WATER_REC_MARGIN = 1.3, WATER_REC_RESERVE = 50;
 const WATER_DOSE_LOW = 0.6, WATER_DOSE_HIGH = 1.5, WATER_CONC_MOVE = 1.25;
@@ -1285,8 +1285,10 @@ function waterChangeVerdict(ctx) {
     const must = [], better = [];
     if (left !== null && left < need) must.push(`남았을 물 약 ${Math.max(0, left).toFixed(0)} mL — 다음 출근까지 ${need.toFixed(0)} mL 필요`);
     if (age !== null && age + gap > WATER_MAX_AGE_DAYS) must.push(gap > 1 ? `간 지 ${age}일 — 안 갈면 다음 출근 때 ${age + gap}일` : `간 지 ${age}일`);
-    if (!(conc > 0)) must.push('통에 약이 없음');
-    if (!must.length && ratio !== null && move !== null) {
+    // dosed === false: 투약 안 하는 케이지 — 물통 개수만 셀 때 (대시보드 「챙길 물통」)
+    const dosed = ctx.dosed !== false;
+    if (dosed && !(conc > 0)) must.push('통에 약이 없음');
+    if (dosed && !must.length && ratio !== null && move !== null) {
         if (ratio < WATER_DOSE_LOW && move >= WATER_CONC_MOVE)
             better.push(`지난 구간 목표의 ${(ratio * 100).toFixed(0)}% — 새로 타면 농도 ×${move.toFixed(1)}`);
         else if (ratio > WATER_DOSE_HIGH && move <= 1 / WATER_CONC_MOVE)
@@ -1295,9 +1297,26 @@ function waterChangeVerdict(ctx) {
     const kind = must.length ? 'must' : better.length ? 'better' : 'skip';
     // 남은 물 여유 (작을수록 아슬아슬) — '그냥 둬도 됨' 중 여분을 챙길 케이지를 고르는 데 쓴다
     const slack = (left !== null && need > 0) ? left / need : null;
-    // 오늘 갈 때 추천 채움 (다음 출근일까지, 700 통 기준)
-    const recFill = pc ? Math.min(700, Math.ceil(need / 10) * 10) : 700;
-    return { kind, reasons: must.length ? must : better, pc, left, need, have, age, gap, conc, lastDose, ratio, move, slack, recFill };
+    // 오늘 갈 때 추천 통과 채움 (다음 출근일까지) — waterBottleFor
+    const b = waterBottleFor(need, housing, pc ? pc * n * gap : null);
+    return { kind, reasons: must.length ? must : better, pc, left, need, have, age, gap, conc, lastDose, ratio, move, slack,
+             recFill: b.fill, bottle: b.bottle, short: b.short };
+}
+
+// 필요한 물(mL) → 걸 통과 채울 양. 700 통으로 모자라면 1000 통 (2026-12-04 사용자 요청).
+// 700에서 잘라 두던 때는 금요일에 2번(3일 1097 mL)·7번(1460 mL)도 700으로 셈해서
+// 대시보드 원액이 3.5 g으로 나왔다 — 실제로 1000 통에 채우면 4.1 g이 든다.
+// short = 1000 통으로도 모자람 (쉬는 날 들러 볼 케이지) — 여유(×1.3 + 50) 없이 최근 최대로 마실 양(bare)이
+// 통을 넘을 때만. 여유까지 넣어 판정하면 금요일에 7개 케이지가 다 걸려 경고가 의미가 없었다.
+// need 가 없으면(기록 없음) 700 통 가득.
+const WATER_BOTTLE_STD = 700;
+function waterBottleFor(need, housing, bare) {
+    const big = Number((housing || {}).bigFill) || 1000;
+    if (!(need > 0)) return { bottle: WATER_BOTTLE_STD, fill: WATER_BOTTLE_STD, short: false };
+    const raw = Math.ceil(need / 10) * 10;
+    const bottle = raw > WATER_BOTTLE_STD ? 1000 : WATER_BOTTLE_STD;
+    const cap = bottle === 1000 ? big : WATER_BOTTLE_STD;
+    return { bottle, fill: Math.min(cap, raw), short: (bare > 0 ? bare : need) > cap };
 }
 
 // 조제 어림에서 케이지 하나의 예측 섭취량이 너무 낮으면 (채우는 물이 7일치를

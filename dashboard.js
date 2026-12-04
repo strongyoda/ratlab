@@ -138,6 +138,8 @@ function dbRender(main) {
     const watch   = dbWatchList();
     const intake  = dbIntakeIssues();
     const cohorts = dbCohortSummary();
+    const prep    = dbPrep();
+    const bottles = dbBottles(prep);
 
     const dow = ['일', '월', '화', '수', '목', '금', '토'][new Date(dbData.today + 'T00:00:00').getDay()];
     const cohortTxt = dbData.active.length
@@ -166,8 +168,8 @@ function dbRender(main) {
         <div class="dbx-grid">
             <div class="dbx-col">
                 ${dbIssueSection(issues)}
-                ${dbTodoSection(todo)}
-                ${dbPrepSection(dbPrep())}
+                ${dbTodoSection(todo, bottles)}
+                ${dbPrepSection(prep)}
             </div>
             <div class="dbx-col">
                 ${dbLabSection(dbData.labSched)}
@@ -325,16 +327,16 @@ function dbTodo() {
         if (o) weekend.push({ n: cage.number, days: o.days, fill: o.fill, short: o.short, need: o.need });
     });
     weekend.sort((a, b) => a.days - b.days);
-    const wd = new Date(today + 'T00:00:00').getDay();
-    // 목·금에만 띄운다. 평일에는 아래 dbIntakeIssues 의 '마를 수 있음'이 통에 실제로 남은
-    // 양으로 같은 판정을 더 정확하게 하므로, 같이 띄우면 한 케이지가 두 번 뜬다.
-    // 목·금은 질문이 다르다 — "다 채워도 주말을 넘기나"라서 둘 다 볼 값어치가 있다.
-    const weekendDay = (wd === 4 || wd === 5 || labNextVisitGap(today) >= 3);   // 연휴 앞날도
+    // 주말·연휴 바로 전 출근일(목요일 등)에만 띄운다 — "내일 다 채워도 주말을 넘기나".
+    // 평일에는 아래 dbIntakeIssues 의 '마를 수 있음'이 통에 실제로 남은 양으로 같은 판정을 더 정확하게 한다.
+    // 금요일(다음 출근까지 3일 이상)은 「챙길 물통」이 케이지마다 오늘 걸 통을 직접 말하므로 띄우지 않는다 —
+    // 둘이 같이 뜨면 기준(최근 평균 · 최근 최대)이 달라 "전 케이지 3일 이상"과 "1000 통으로도 모자람"이 엇갈렸다 (2026-12-04).
+    const weekendDay = labNextVisitGap(today) < 3 && labNextVisitGap(dbShift(today, labNextVisitGap(today))) >= 3;
 
     return { pending, usedCount: used.length, doneCount: doneToday.size, doseToday, doseSoon, evMr, evBp, weekend, weekendDay };
 }
 
-function dbTodoSection(t) {
+function dbTodoSection(t, bottles) {
     // 한 줄 = 이름 | 내용. 태그 상자를 줄줄이 늘어놓지 않고 번호는 글줄로 쓴다.
     const kv = (k, v) => `<div class="dbx-kv"><span class="dbx-k">${k}</span><div>${v}</div></div>`;
     const nums = list => list.map(x => `<span class="mono">${dbEsc(x)}</span>`).join(' <span class="dbx-sep">·</span> ');
@@ -370,11 +372,40 @@ function dbTodoSection(t) {
             : `<span class="mono">${fill}</span> mL면 전 케이지 ${need}일 이상 <span class="dbx-soft">(최소 <span class="mono">${t.weekend[0].days.toFixed(1)}</span>일)</span>`));
     }
 
+    const bottleRow = dbBottleRow(bottles);
+    if (bottleRow) rows.push(kv('챙길 물통', bottleRow));
+
     return `
     <section class="dbx-sec">
         ${dbHead('오늘 할 일')}
         ${rows.length ? `<div class="dbx-list">${rows.join('')}</div>` : `<div class="dbx-empty">오늘 예정된 일이 없습니다.</div>`}
     </section>`;
+}
+
+// 「챙길 물통」 한 줄 — 1000 통 N개 · 700 통 M개, 아래에 번호
+function dbBottleRow(b) {
+    if (!b || !(b.big.length + b.std.length + b.skip.length + b.unknown.length)) return '';
+    const sep = ' <span class="dbx-sep">·</span> ';
+    const nums = list => list.map(x => `<span class="mono">${dbEsc(x.number)}</span>`).join(sep);
+    const until = dbShift(dbData.today, b.gap);
+    const wd = ['일', '월', '화', '수', '목', '금', '토'][new Date(until + 'T00:00:00').getDay()];
+    const go = b.big.length + b.std.length;
+    const head = go
+        ? `1000 통 <b class="mono dbx-big">${b.big.length}</b>개 <span class="dbx-sep">·</span> 700 통 <b class="mono dbx-big">${b.std.length}</b>개`
+        : `<b>오늘 갈 케이지 없음</b>`;
+    const lines = [
+        b.big.length ? `1000 통 ${nums(b.big)}` : '',
+        b.std.length ? `700 통 ${nums(b.std)}` : '',
+        b.skip.length ? `그대로 둘 듯 ${nums(b.skip)}` : '',
+        b.unknown.length ? `기록 없음 ${nums(b.unknown)} <span class="dbx-soft">— 가서 보고</span>` : ''
+    ].filter(Boolean);
+    const warn = b.short.length
+        ? `<div class="dbx-warn-txt" style="margin-top:2px;">${nums(b.short)}번은 최근 제일 많이 마신 날처럼 마시면 1000 통도 모자람 — ${b.gap > 1 ? '쉬는 날 들러 볼 케이지' : '내일 일찍 볼 케이지'}</div>`
+        : '';
+    return `${head}
+        <div class="dbx-sub">${lines.join('<br>')}</div>
+        ${warn}
+        <div class="dbx-sub">${wd} ${Number(until.slice(5, 7))}/${Number(until.slice(8, 10))}까지 ${b.gap}일치 — 마리당 최근 최대 × 여유 1.3 + 50 mL가 700을 넘으면 1000 통</div>`;
 }
 
 // ---------- ①-2 오늘 만들 원액 ----------
@@ -425,12 +456,47 @@ function dbPrep() {
         // 오늘 이 케이지 물을 갈아야 하나 (global.js waterChangeVerdict) — 원액을 만들지 정하는 데 쓴다
         const v = waterChangeVerdict({ rows, baseRows: doseBaseRows(rows, cfg, occ, today).rows, n: occ.length, today,
                                        housing: cfg.housing, target: Number(rule.value) || 0, newK: c.k });
-        items.push(Object.assign({ number: cage.number, verdict: v }, c));
+        items.push(Object.assign({ id: cage.id, number: cage.number, verdict: v }, c));
     });
 
     const plan = prepPlans(items, stock, housing);
-    if (!plan) return null;
-    return Object.assign({ sub, stock, at: new Date(), today: dbPrepToday(items, stock) }, plan);
+    if (!plan) return { items };
+    return Object.assign({ items, sub, stock, at: new Date(), today: dbPrepToday(items, stock) }, plan);
+}
+
+// 오늘 챙길 물통 — 1000 통 몇 개, 700 통 몇 개 (2026-12-04 사용자 요청).
+// 투약 케이지는 위 dbPrep 판정을 그대로 쓰고, 나머지 케이지도 같은 식(waterChangeVerdict, 약 조건만 뺌)으로
+// 「오늘 갈 케이지」와 「다음 출근일까지 필요한 물 → 통」을 낸다. 금요일이면 월요일까지 3일치.
+function dbBottles(prep) {
+    const { today, cages, feeds, doseFeeds, configs } = dbData;
+    const doneToday = new Set(feeds.filter(f => f.dateStr === today).map(f => String(f.cageId)));
+    const dosed = {};
+    ((prep && prep.items) || []).forEach(it => { dosed[String(it.id)] = it.verdict; });
+    const list = [];
+    cages.forEach(cage => {
+        if (doneToday.has(String(cage.id))) return;
+        const occ = dbOccupants(cage.id);
+        if (!occ.length) return;
+        let v = dosed[String(cage.id)];
+        if (v === undefined) {
+            const cfg = configs[String(occ[0].cohort)];
+            const rows = (doseFeeds || feeds).filter(f => String(f.cageId) === String(cage.id));
+            v = waterChangeVerdict({ rows, baseRows: cfg ? doseBaseRows(rows, cfg, occ, today).rows : rows,
+                                     n: occ.length, today, housing: cfg && cfg.housing, dosed: false });
+        }
+        list.push({ number: cage.number, v });
+    });
+    if (!list.length) return null;
+    const go = list.filter(x => x.v && x.v.kind !== 'skip');
+    const byNo = a => a.slice().sort((x, y) => Number(x.number) - Number(y.number));
+    return {
+        big: byNo(go.filter(x => x.v.bottle === 1000)),
+        std: byNo(go.filter(x => x.v.bottle !== 1000)),
+        skip: byNo(list.filter(x => x.v && x.v.kind === 'skip')),
+        unknown: byNo(list.filter(x => !x.v)),
+        short: byNo(go.filter(x => x.v.short)),
+        gap: labNextVisitGap(today)
+    };
 }
 
 // 오늘 갈 케이지만 추천 채움량으로 갈 때 만들 양 (2026-12-03).
@@ -460,16 +526,15 @@ function dbPrepToday(items, stock) {
 function dbPrepSection(p) {
     // 투약이 없는 날도 칸을 비워두지 않는다. 자리가 사라지면 '오늘은 없는' 것인지
     // '화면이 잘못된' 것인지 구분이 안 된다.
-    if (!p) return `
+    if (!p || !p.plans) return `
     <section class="dbx-sec">
         ${dbHead('오늘 만들 원액')}
         <div class="dbx-empty">투약 구간에 들어간 케이지가 없습니다 — 만들 원액 없음.</div>
     </section>`;
     const hhmm = `${String(p.at.getHours()).padStart(2, '0')}:${String(p.at.getMinutes()).padStart(2, '0')}`;
-    return `
-    <section class="dbx-sec dbx-prep">
-        <div class="dbx-h"><h2>오늘 만들 ${dbEsc(p.sub)} 원액</h2><span class="dbx-aside">사육실 가기 전</span></div>
-        ${dbPrepTodayBlock(p)}
+    // 만들 양은 하나만 (2026-12-04): 「오늘 갈 케이지 × 추천 채움」이 있으면 그것만 보이고,
+    // 판정할 기록이 없을 때만 예전 「채울 물 양별」 표로 대신한다. 둘을 같이 두면 숫자가 두 개라 헷갈렸다.
+    const body = p.today ? dbPrepTodayBlock(p) : `
         <table class="dbx-prep-table">
             <thead><tr><th>물 채울 양</th><th>가루</th><th>눈금</th></tr></thead>
             <tbody>${p.plans.map(x => `
@@ -477,9 +542,13 @@ function dbPrepSection(p) {
                 <td class="mono dbx-prep-g">${(x.makeCc * p.stock / 1000).toFixed(1)} g</td>
                 <td class="mono">${x.makeCc} mL</td></tr>`).join('')}
             </tbody>
-        </table>
+        </table>`;
+    return `
+    <section class="dbx-sec dbx-prep">
+        <div class="dbx-h"><h2>오늘 만들 ${dbEsc(p.sub)} 원액</h2><span class="dbx-aside">사육실 가기 전</span></div>
+        ${body}
         <div class="dbx-prep-note">
-            가루를 넣고 눈금까지 채웁니다. 주말·연휴 앞이면 많이 채우는 줄로.
+            가루를 넣고 눈금까지 채웁니다.${p.today ? '' : ' 주말·연휴 앞이면 많이 채우는 줄로.'}
             <br><span class="mono">${hhmm}</span> 계산 · 투약 케이지 <span class="mono">${p.known.length + p.unknown.length}</span>개 · 원액 <span class="mono">${p.stock}</span> mg/mL · 30% 여유
             ${p.unknown.length ? `<br>${p.unknown.map(u => dbEsc(u.number) + '번').join(', ')}은 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
         </div>
@@ -492,25 +561,28 @@ function dbPrepTodayBlock(p) {
     if (!t) return '';
     const kv = (k, v) => `<div class="dbx-kv"><span class="dbx-k">${k}</span><div>${v}</div></div>`;
     const sep = ' <span class="dbx-sep">·</span> ';
-    const why = it => `<span class="mono">${dbEsc(it.number)}번</span>` +
+    // 케이지마다 걸 통과 채울 양 — 만들 양이 이 합이다
+    const fill = it => it.verdict
+        ? ` <b class="mono">${it.verdict.bottle === 1000 ? '1000 통 ' : ''}${it.verdict.recFill} mL</b>${it.verdict.short ? ' <span class="dbx-warn-txt">모자랄 수 있음</span>' : ''}`
+        : '';
+    const why = it => `<span class="mono">${dbEsc(it.number)}번</span>${fill(it)}` +
         (it.verdict && it.verdict.reasons.length ? ` <span class="dbx-soft">${it.verdict.reasons.map(dbEsc).join(', ')}</span>` : '');
     const nums = list => list.map(it => `<span class="mono">${dbEsc(it.number)}</span>`).join(sep);
     const go = t.must.length + t.better.length, all = go + t.skip.length;
     const g = cc => (cc * p.stock / 1000).toFixed(1);
     const rows = [
+        kv('만들 양', t.makeCc > 0
+            ? `${go ? '' : '<b>안 만들어도 됩니다.</b> 챙기려면 '}가루 <b class="mono dbx-big">${g(t.makeCc)} g</b> · 눈금 <b class="mono dbx-big">${t.makeCc} mL</b>
+               <span class="dbx-sub">${go ? `아래 갈 케이지를 적힌 양만큼 채울 때 ${t.needCc.toFixed(1)} mL` : ''}${t.spare.length
+                   ? `${go ? ' + ' : ''}여분 ${nums(t.spare)}번분 ${t.spareCc.toFixed(1)} mL (그냥 둬도 될 케이지 중 물이 제일 빠듯한 ${t.spare.length}개)` : ''} · 30% 여유</span>`
+            : `<b>안 만들어도 됩니다.</b>`),
         kv('오늘 물 갈기', `<span class="mono dbx-big">${go}<span class="dbx-soft"> / ${all}</span></span>
             <span class="dbx-soft">투약 케이지 중 갈 것으로 예상</span>`),
         t.must.length ? kv('갈아야 함', t.must.map(why).join('<br>')) : '',
         t.better.length ? kv('가는 게 좋음', t.better.map(why).join('<br>')) : '',
-        t.skip.length ? kv('둬도 됨', nums(t.skip) + `<span class="dbx-sub">가서 잔량을 재고 「물 그대로 둠」으로 저장</span>`) : '',
-        kv('만들 양', t.makeCc > 0
-            ? `${go ? '' : '<b>안 만들어도 됩니다.</b> 챙기려면 '}가루 <b class="mono">${g(t.makeCc)} g</b> · 눈금 <b class="mono">${t.makeCc} mL</b>
-               <span class="dbx-sub">${go ? `갈 케이지를 추천 채움량(다음 출근일까지)으로 채울 때 ${t.needCc.toFixed(1)} mL` : ''}${t.spare.length
-                   ? `${go ? ' + ' : ''}여분 ${nums(t.spare)}번분 ${t.spareCc.toFixed(1)} mL (그냥 둬도 될 케이지 중 물이 제일 빠듯한 ${t.spare.length}개)` : ''} · 30% 여유</span>`
-            : `<b>안 만들어도 됩니다.</b>`)
+        t.skip.length ? kv('둬도 됨', nums(t.skip) + `<span class="dbx-sub">가서 잔량을 재고 「물 그대로 둠」으로 저장</span>`) : ''
     ].filter(Boolean);
-    return `<div class="dbx-list" style="margin-bottom:12px;">${rows.join('')}</div>
-        <div class="dbx-sub" style="margin:0 0 6px;">전부 갈 때</div>`;
+    return `<div class="dbx-list" style="margin-bottom:8px;">${rows.join('')}</div>`;
 }
 
 // ---------- ② 조용히 망가지는 것 ----------
