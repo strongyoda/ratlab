@@ -346,11 +346,13 @@ function rdRefreshHints() {
 }
 // ==========================================
 //  혈액검사 (2026-11-09 사용자) — 「얻은 샘플」(Cast · Histology · 못함)과 별개 필드라 같이 있을 수 있다.
-//  rats.bloodTests = [{ date, test, value, unit, memo }]. value 는 숫자로 읽히면 숫자, 아니면(예: '<0.2') 글자 그대로.
+//  rats.bloodTests = [{ date, test, value, unit, memo, time?, tube?, source? }]. value 는 숫자로 읽히면 숫자, 아니면(예: '<0.2') 글자 그대로.
 //  한 번 채혈에 여러 항목이 나오므로 줄을 여러 개 둔다. 저장은 다른 칸과 같이 rdSave 한 번에.
+//  2026-12-08: 채혈 시각(time 'HH:MM')·튜브 ID(tube) 추가. 케이지별 입력 3단계 「채혈」이 결과값 빈 줄을 만들고
+//  (source 'cageInput'), 분석 결과가 나오면 여기서 그 줄의 수치를 채운다. 옛 줄엔 time·tube 가 없다 — 빈 칸으로 보인다.
 // ==========================================
-const RD_BLOOD_TESTS = ['Creatinine', 'BUN', 'Na', 'K', 'Cl', 'Glucose', 'ALT', 'AST', 'Albumin', 'Total protein', 'Cholesterol', 'Triglyceride'];
-const RD_BLOOD_UNITS = ['mg/dL', 'mmol/L', 'mEq/L', 'U/L', 'g/dL', 'µmol/L'];
+const RD_BLOOD_TESTS = ['Metformin', 'Creatinine', 'BUN', 'Na', 'K', 'Cl', 'Glucose', 'ALT', 'AST', 'Albumin', 'Total protein', 'Cholesterol', 'Triglyceride'];
+const RD_BLOOD_UNITS = ['ng/mL', 'µg/mL', 'mg/dL', 'mmol/L', 'mEq/L', 'U/L', 'g/dL', 'µmol/L'];
 function rdBloodList() { return (('bloodTests' in rdDraft) ? rdDraft.bloodTests : rdRat.bloodTests) || []; }
 // 처음 그릴 때는 rdInit 전이라 rdRat 이 앞 개체일 수 있다 — 그래서 목록을 직접 받는다 (chart.js loadDetailData)
 function rdBloodHtml(initial) {
@@ -359,6 +361,9 @@ function rdBloodHtml(initial) {
     const rows = list.map((b, i) => `
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; width:100%;">
             <input type="date" value="${e(b.date)}" aria-label="채혈일" onchange="rdBloodSet(${i}, 'date', this.value)" style="${RD_IN}">
+            <input type="time" value="${e(b.time)}" aria-label="채혈 시각" title="채혈 시각" onchange="rdBloodSet(${i}, 'time', this.value)" style="${RD_IN}">
+            <input type="text" value="${e(b.tube)}" placeholder="튜브 ID" aria-label="튜브 ID"
+                   oninput="rdBloodSet(${i}, 'tube', this.value)" style="${RD_IN} width:84px;">
             <input type="text" list="rd-blood-tests" value="${e(b.test)}" placeholder="검사 항목" aria-label="검사 항목"
                    oninput="rdBloodSet(${i}, 'test', this.value)" style="${RD_IN} font-family:inherit; width:120px;">
             <input type="text" inputmode="decimal" value="${e(b.value)}" placeholder="수치" aria-label="수치"
@@ -385,7 +390,9 @@ function rdBloodAdd() {
     // 같은 날 여러 항목을 넣는 게 보통이라 바로 윗줄 날짜를 물려준다. 첫 줄은 샘플 채취일 → 사망일 → 오늘
     const prev = list[list.length - 1];
     const sampleD = document.getElementById('sample-d')?.value;
+    // 같은 채혈에서 나온 항목이 보통이라 시각도 물려준다. 튜브는 항목마다 다를 수 있어 비워 둔다
     list.push({ date: (prev && prev.date) || sampleD || rdRat.sampleDate || rdRat.deathDate || getTodayStr(),
+                time: (prev && prev.time) || '', tube: '',
                 test: '', value: '', unit: (prev && prev.unit) || '', memo: '' });
     rdBloodCommit(list, true);
 }
@@ -402,23 +409,36 @@ function rdBloodDel(i) {
     list.splice(i, 1);
     rdBloodCommit(list, true);
 }
-// 저장용 정리: 빈 줄은 버리고, 수치는 숫자로 읽히면 숫자로. 항목 없이 수치만 있는 줄은 bad 로 돌려 저장을 막는다
+// 저장용 정리: 빈 줄은 버리고, 수치는 숫자로 읽히면 숫자로. 항목 없이 수치·튜브만 있는 줄은 bad 로 돌려 저장을 막는다.
+// 항목은 있고 수치만 빈 줄(채혈만 하고 결과 대기)은 그대로 통과한다 — value ''.
+// time · tube · source 는 값이 있을 때만 붙인다 (옛 줄 모양을 바꾸지 않게)
 function rdBloodClean(list) {
     const out = [], bad = [];
     (list || []).forEach(b => {
         const test = String(b.test || '').trim(), raw = String(b.value ?? '').trim();
         const unit = String(b.unit || '').trim(), memo = String(b.memo || '').trim();
-        if (!test && !raw && !memo) return;
-        if (!test) { bad.push(`${b.date || '날짜 없음'} · 수치 ${raw || '-'}`); return; }
+        const time = String(b.time || '').trim(), tube = String(b.tube || '').trim();
+        if (!test && !raw && !memo && !tube) return;
+        if (!test) { bad.push(`${b.date || '날짜 없음'}${time ? ' ' + time : ''}${tube ? ' · 튜브 ' + tube : ''} · 수치 ${raw || '-'}`); return; }
         const num = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
-        out.push({ date: b.date || null, test, value: num, unit, memo });
+        const row = { date: b.date || null, test, value: num, unit, memo };
+        if (time) row.time = time;
+        if (tube) row.tube = tube;
+        if (b.source) row.source = b.source;
+        out.push(row);
     });
     if (bad.length) out.bad = bad.join('\n');
     return out;
 }
 // 다른 화면(코호트 분석 표 · 논문 CSV)에서 한 줄로 보여줄 때
 function bloodTestsText(list) {
-    return (list || []).map(b => `${b.test} ${b.value ?? ''}${b.unit ? ' ' + b.unit : ''}${b.date ? ` (${b.date})` : ''}`).join('; ');
+    // 결과 대기(값 빈 줄)는 「대기」로. 시각 · 튜브가 있으면 괄호 안에 같이
+    return (list || []).map(b => {
+        const v = (b.value === '' || b.value === null || b.value === undefined) ? '대기' : `${b.value}${b.unit ? ' ' + b.unit : ''}`;
+        const when = [b.date, b.time].filter(Boolean).join(' ');
+        const paren = [when, b.tube ? '튜브 ' + b.tube : ''].filter(Boolean).join(', ');
+        return `${b.test} ${v}${paren ? ` (${paren})` : ''}`;
+    }).join('; ');
 }
 
 function rdSchedRow(label, inner, hintId, extraStyle = '') {

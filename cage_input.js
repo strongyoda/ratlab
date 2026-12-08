@@ -61,6 +61,8 @@ const ciEsc = s => String(s ?? '').replace(/[&<>"']/g,
 function ciOnClick(e) {
     const sc = e.target.closest('[data-ci-score]');
     if (sc) { ciScore(sc.dataset.rat, sc.dataset.key, Number(sc.dataset.n)); ciMarkDirty(); return; }
+    const bl = e.target.closest('[data-ci-blood]');
+    if (bl) { ciToggleBlood(bl.dataset.rat); ciMarkDirty(); return; }
     const op = e.target.closest('[data-ci-open]');
     if (op) ciOpen(op.dataset.ciOpen);
 }
@@ -636,6 +638,7 @@ function ciLastSavedBanner() {
             사료 <span class="mono">${s.food}</span> g${s.cc ? ` · 원액 <span class="mono">${s.stock}</span> mg/mL` : ' · 원액 없음'}
         </div>
         ${s.stamped ? `<div style="font-size:0.8rem; margin-top:4px; color:var(--stock-canary);">개체 날짜 자동 기록 · ${ciEsc(s.stamped)}</div>` : ''}
+        ${s.blood ? `<div style="font-size:0.8rem; margin-top:4px; color:var(--stock-canary);">채혈 <span class="mono">${s.blood}</span>마리 기록 · 결과값은 개체 상세에서</div>` : ''}
         <button class="btn-small" onclick="ciLastSaved=null; ciCurrent ? ciRenderForm() : ciRenderList();"
                 style="background:rgba(255,255,255,0.2); color:#fff; margin-top:8px; padding:3px 10px; font-size:0.75rem;">닫기</button>
     </div>`;
@@ -711,6 +714,12 @@ function ciOpen(cageId) {
     // '입력 완료'만 뜨고 값을 다시 볼 수 없어, 물·사료처럼 개체 상세로도 확인이
     // 안 되는 항목은 제대로 들어갔는지 확인할 길이 아예 없었다.
     if (last && last.dateStr === (ciDate || getTodayStr())) ciRestoreToday(last);
+    // 오늘 이 화면에서 저장한 채혈 줄이 있으면 「채혈」을 켠 채로 되살린다 (지우려면 끄고 다시 저장)
+    ciOccupants(cageId).forEach(r => {
+        const b = ciBloodRowOf(r, todayStr);
+        if (!b) return;
+        Object.assign(ciEnsureRatForm(r.ratId), { blood: true, bloodTime: b.time || '', bloodTube: b.tube || '', _bloodSaved: true });
+    });
 
     // 이 케이지에 저장 못 하고 남은 임시 입력이 있으면 맨 위에서 묻는다 (ciDraftRestore)
     ciForm._draftOffer = ciDraftFor(cageId);
@@ -1137,7 +1146,9 @@ function ciRenderForm() {
 // 없으면 만들어 준다 (예전에 저장이 통째로 실패하던 원인이 이 어긋남이었다).
 function ciEnsureRatForm(ratId) {
     if (!ciForm.rats) ciForm.rats = {};
-    if (!ciForm.rats[ratId]) ciForm.rats[ratId] = { weight: '', act: 0, fur: 0, eye: 0, note: '', dead: false };
+    // blood · bloodTime · bloodTube: 3단계 「채혈」 (ciBloodBlock). 평소엔 꺼져 있다
+    if (!ciForm.rats[ratId]) ciForm.rats[ratId] = { weight: '', act: 0, fur: 0, eye: 0, note: '', dead: false,
+                                                     blood: false, bloodTime: '', bloodTube: '' };
     return ciForm.rats[ratId];
 }
 
@@ -1181,7 +1192,113 @@ function ciRatBlock(rat) {
                        data-ci-rat-check data-rat="${rid}" style="width:auto;"> 사망
             </label>
         </div>
+        ${ciBloodBlock(f, rid)}
     </div>`;
+}
+
+// ---------- 채혈 (2026-12-08 사용자: 메트포민 혈중 농도 — 채혈 12/22 · 1/8 오전) ----------
+// 채혈은 라운딩보다 먼저 한다. 물통 무게는 그날 라운드 잔량을 그대로 쓰므로 따로 받지 않고,
+// 시각과 튜브 ID만 받는다. 시각이 있어야 어느 급여 구간(지난 라운드 → 오늘 라운드)의 도달량과 짝지을지 정해진다.
+// 저장하면 rats.bloodTests 에 결과값이 빈 한 줄(test 'Metformin', source 'cageInput')이 생기고,
+// 결과가 나오면 개체 상세 혈액검사에서 그 줄에 수치를 채운다.
+const CI_BLOOD_TEST = 'Metformin';
+function ciBloodRowOf(rat, dateStr) {
+    return ((rat && rat.bloodTests) || []).find(b => b && b.date === dateStr && b.source === 'cageInput') || null;
+}
+function ciBloodBlock(f, rid) {
+    if (!f.blood) return `
+        <div style="margin-top:6px; text-align:right;">
+            <button type="button" class="btn-small" data-ci-blood data-rat="${rid}" aria-expanded="false"
+                    aria-label="${rid} 채혈 기록 열기"
+                    style="background:var(--paper); color:var(--ink-soft); outline:1px solid var(--rule); font-size:0.75rem; padding:3px 9px;">+ 채혈</button>
+        </div>`;
+    const chk = ciBloodTimeCheck(f.bloodTime);
+    const warn = chk && chk.err ? chk.err : (!f.bloodTime ? '채혈 시각을 넣어야 저장됩니다' : '');
+    return `
+        <div style="margin-top:8px; padding:8px 10px; background:var(--stock-blue-soft); border:1px solid var(--rule); border-radius:2px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <b style="font-size:0.8rem; color:var(--ink); width:36px;">채혈</b>
+                <input type="time" value="${ciEsc(f.bloodTime)}" data-ci-rat-input data-rat="${rid}" data-key="bloodTime"
+                       aria-label="${rid} 채혈 시각" style="width:150px; height:38px; font-size:1rem;">
+                <input type="text" value="${ciEsc(f.bloodTube)}" data-ci-rat-input data-rat="${rid}" data-key="bloodTube"
+                       placeholder="튜브 ID" aria-label="${rid} 튜브 ID" autocomplete="off"
+                       style="flex:1; min-width:90px; height:38px; font-size:0.95rem;" class="mono">
+                <button type="button" class="btn-small" data-ci-blood data-rat="${rid}" aria-expanded="true"
+                        aria-label="${rid} 채혈 기록 접기${f._bloodSaved ? ' (저장된 줄은 다시 저장하면 지워집니다)' : ''}"
+                        style="background:var(--paper); color:var(--stamp); outline:1px solid var(--rule);">✕</button>
+            </div>
+            <div id="ci-blood-msg-${rid}" style="font-size:0.75rem; margin-top:4px; color:${warn ? '#6B571C' : 'var(--ink-soft)'};">
+                ${warn ? ciEsc(warn) : `${CI_BLOOD_TEST} · 결과값은 나중에 개체 상세에서 채웁니다`}
+            </div>
+        </div>`;
+}
+function ciToggleBlood(ratId) {
+    const f = ciEnsureRatForm(ratId);
+    f.blood = !f.blood;
+    const rat = ciOccupants(ciCurrent).find(r => r.ratId === ratId);
+    const el = document.getElementById('ci-rat-' + ratId);
+    if (rat && el) el.outerHTML = ciRatBlock(rat); else ciRenderForm();
+    if (f.blood) {
+        const t = document.querySelector(`#ci-rat-${CSS.escape(ratId)} input[data-key="bloodTime"]`);
+        if (t) t.focus();
+    }
+}
+// 채혈 시각 → { ms } · { err } · null(안 넣음). 작업일의 그 시각으로 읽고,
+// 그날 라운드 구간(지난 기록 → 지금) 안에 들어가는지 본다 — 채혈은 라운딩 전에 하므로 지금보다 늦을 수 없다.
+function ciBloodTimeCheck(t) {
+    t = String(t || '');
+    if (!/^\d{1,2}:\d{2}$/.test(t)) return null;
+    const [hh, mm] = t.split(':').map(Number);
+    const d = parseDateLocal(ciDate || getTodayStr());
+    d.setHours(hh, mm, 0, 0);
+    const ms = d.getTime();
+    const last = ciBaseline(ciCurrent);
+    if (ms > ciWorkMs() + 60000) return { err: `채혈 시각 ${t}이 지금보다 늦습니다` };
+    if (last && last.at && last.at.toDate && ms <= last.at.toDate().getTime())
+        return { err: `채혈 시각 ${t}이 지난 라운드(${last.at.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })})보다 이릅니다 — 이번 구간 밖입니다` };
+    return { ms };
+}
+function ciBloodMsgRefresh(ratId) {
+    const f = ciEnsureRatForm(ratId);
+    const el = document.getElementById('ci-blood-msg-' + ratId);
+    if (!el || !f.blood) return;
+    const chk = ciBloodTimeCheck(f.bloodTime);
+    const warn = chk && chk.err ? chk.err : (!f.bloodTime ? '채혈 시각을 넣어야 저장됩니다' : '');
+    el.style.color = warn ? '#6B571C' : 'var(--ink-soft)';
+    el.textContent = warn || `${CI_BLOOD_TEST} · 결과값은 나중에 개체 상세에서 채웁니다`;
+}
+// 저장 전 확인. 막을 사유(문자열 배열)를 돌려준다
+function ciBloodIssues(occ) {
+    const out = [];
+    occ.forEach(r => {
+        const f = (ciForm.rats || {})[r.ratId];
+        if (!f || !f.blood) return;
+        const chk = ciBloodTimeCheck(f.bloodTime);
+        if (!chk) out.push(`${r.ratId}: 채혈 시각이 없습니다`);
+        else if (chk.err) out.push(`${r.ratId}: ${chk.err}`);
+    });
+    return out;
+}
+// 저장할 bloodTests 목록. 바뀔 게 없으면 null
+function ciBloodNextList(curList, f, dateStr) {
+    const cur = Array.isArray(curList) ? curList : [];
+    const idx = cur.findIndex(b => b && b.date === dateStr && b.source === 'cageInput');
+    if (f && f.blood) {
+        const time = String(f.bloodTime || '').trim(), tube = String(f.bloodTube || '').trim();
+        const base = idx >= 0 ? cur[idx]
+            : { date: dateStr, test: CI_BLOOD_TEST, value: '', unit: '', memo: '', source: 'cageInput' };
+        const row = Object.assign({}, base, { time });
+        if (tube) row.tube = tube; else delete row.tube;
+        const next = cur.slice();
+        if (idx >= 0) next[idx] = row; else next.push(row);
+        return next;
+    }
+    // 「채혈」을 껐다: 오늘 이 화면이 만든 줄은 결과값이 아직 없을 때만 지운다
+    if (idx >= 0) {
+        const v = cur[idx].value;
+        if (v === '' || v === null || v === undefined) return cur.filter((_, i) => i !== idx);
+    }
+    return null;
 }
 
 // ---------- 입력 반영 + 실시간 계산 ----------
@@ -1458,7 +1575,9 @@ function ciSyncDerived() {
 
 function ciSetRat(ratId, key, val) {
     ciEnsureRatForm(ratId)[key] = val;
-    if (key === 'dead') ciRenderForm(); else ciUpdateCalc();
+    if (key === 'dead') ciRenderForm();
+    else if (key === 'bloodTime' || key === 'bloodTube') ciBloodMsgRefresh(ratId);   // 섭취·투약 계산과 무관
+    else ciUpdateCalc();
 }
 function ciScore(ratId, key, n) {
     const f = ciEnsureRatForm(ratId);
@@ -2402,6 +2521,22 @@ async function ciSave() {
         }
     }
 
+    // 채혈: 시각이 그날 라운드 구간 안에 있어야 도달량과 짝지을 수 있다. 튜브 ID는 비면 한 번 묻는다
+    {
+        const issues = ciBloodIssues(occ);
+        if (issues.length) {
+            alert('채혈 기록을 확인해주세요.\n\n· ' + issues.join('\n· ') +
+                  '\n\n채혈은 라운딩 전에 하므로 지난 라운드 뒤 · 지금 전 시각이어야 합니다.\n채혈하지 않았으면 그 개체의 「채혈」을 ✕로 접으세요.');
+            ciSaving = false; ciBusy(false);
+            return;
+        }
+        const noTube = occ.filter(r => { const f = (ciForm.rats || {})[r.ratId]; return f && f.blood && !String(f.bloodTube || '').trim(); });
+        if (noTube.length && !confirm(`튜브 ID 없이 채혈을 저장합니다: ${noTube.map(r => r.ratId).join(', ')}\n\n나중에 개체 상세에서 넣을 수 있습니다. 계속할까요?`)) {
+            ciSaving = false; ciBusy(false);
+            return;
+        }
+    }
+
     // 잔량이 지난번 채운 양보다 많으면 마신 양이 음수가 된다. 물리적으로 불가능하므로
     // 측정이나 입력이 틀린 것이다 — 저울 영점, 사료 흘림 주워 담김, 통 짝 바뀜 등.
     // 소량(측정 오차 범위)은 조용히 넘어가고, 그 이상이면 저장 전에 알린다.
@@ -2479,6 +2614,12 @@ async function ciSave() {
     const noFeedInput = ciForm.waterRemaining === '' && ciForm.foodRemaining === '' && ciForm.waterScale === ''
                      && ciForm.fillScale === '' && !ciForm._fillManual;
     if (deadPicked.length && noFeedInput) {
+        const bloodPicked = occ.filter(r => ((ciForm.rats || {})[r.ratId] || {}).blood);
+        if (bloodPicked.length) {
+            alert(`채혈(${bloodPicked.map(r => r.ratId).join(', ')})은 물 · 사료 잔량과 함께 저장해야 구간이 정해집니다.\n잔량을 넣고 저장하거나, 「채혈」을 접고 사망만 저장하세요.`);
+            ciSaving = false; ciBusy(false);
+            return;
+        }
         const lastFeed = ciBaseline(savingCage);
         if (!confirm(`${deadPicked.map(r => r.ratId).join(', ')} 사망만 저장합니다.\n\n` +
                      `사망일 ${dateStr}${ciIsBackdated() ? ` (오늘 ${getTodayStr()} 아님 — 작업일로 고른 날)` : ''}\n` +
@@ -2785,13 +2926,21 @@ async function ciSave() {
         const fvOf = r => (ciForm.rats && ciForm.rats[r.ratId]) || null;
         // 살아 있는 개체만 날짜를 찍는다 (오늘 사망 처리하는 개체는 제외)
         const stamps = ciDateStamps(occ.filter(r => !(fvOf(r) || {}).dead), feed, dateStr, ciCurrent);
-        const needRatDoc = occ.filter(r => { const f = fvOf(r); return f && (f.dead || (f.act + f.fur + f.eye) > 0 || stamps[r.ratId]); })
+        const needRatDoc = occ.filter(r => { const f = fvOf(r); return f && (f.dead || (f.act + f.fur + f.eye) > 0 || stamps[r.ratId] || f.blood || f._bloodSaved); })
                               .map(r => r.ratId);
-        const ratRefs = {};
+        const ratRefs = {}, ratDocs = {};
         for (let i = 0; i < needRatDoc.length; i += 10) {    // 'in' 조건은 한 번에 10개까지
             const rs = await db.collection('rats').where('ratId', 'in', needRatDoc.slice(i, i + 10)).get();
-            rs.forEach(d => { ratRefs[d.data().ratId] = d.ref; });
+            rs.forEach(d => { ratRefs[d.data().ratId] = d.ref; ratDocs[d.data().ratId] = d.data(); });
         }
+        // 채혈 줄은 방금 읽은 문서의 bloodTests 에 더한다 (화면 캐시가 낡아 개체 상세에서 채운 값을 덮지 않도록)
+        const bloodNext = {};
+        occ.forEach(r => {
+            const f = fvOf(r);
+            if (!f || !ratRefs[r.ratId] || !(f.blood || f._bloodSaved)) return;
+            const next = ciBloodNextList((ratDocs[r.ratId] || {}).bloodTests, f, dateStr);
+            if (next) bloodNext[r.ratId] = next;
+        });
 
         // 모든 문서 쓰기를 한 배치로 묶는다 — 전부 성공하거나 전부 실패한다.
         // 예전처럼 하나씩 기다리면 도중에 끊겼을 때 급여만 저장되고 체중은 없는
@@ -2829,10 +2978,12 @@ async function ciSave() {
             if (f.dead) {
                 deadRats.push(r);
                 if (ratRefs[r.ratId])
-                    batch.update(ratRefs[r.ratId], { status: '사망', deathDate: dateStr, deathFoundAt: now });
+                    batch.update(ratRefs[r.ratId], Object.assign({ status: '사망', deathDate: dateStr, deathFoundAt: now },
+                                                                 bloodNext[r.ratId] ? { bloodTests: bloodNext[r.ratId] } : {}));
             } else if (ratRefs[r.ratId]) {
                 const upd = Object.assign({}, stamps[r.ratId] || {});
                 if (total > 0) upd.lastScore = total;
+                if (bloodNext[r.ratId]) upd.bloodTests = bloodNext[r.ratId];
                 if (Object.keys(upd).length) batch.update(ratRefs[r.ratId], upd);
             }
         }
@@ -2855,6 +3006,14 @@ async function ciSave() {
             if (rat) Object.assign(rat, upd);
             Object.keys(upd).forEach(k => stampKinds.add(k));
         });
+        // 채혈 줄도 화면의 개체에 반영 — 같은 날 다시 열면 켠 채로 되살아나고, 다시 저장해도 줄이 늘지 않는다
+        Object.entries(bloodNext).forEach(([id, list]) => {
+            const rat = ciRats.find(x => x.ratId === id);
+            if (rat) rat.bloodTests = list;
+            const f = (ciForm.rats || {})[id];
+            if (f) f._bloodSaved = !!f.blood;
+        });
+        const bloodN = Object.keys(bloodNext).filter(id => ((ciForm.rats || {})[id] || {}).blood).length;
         const stampText = [...stampKinds].map(k => `${CI_STAMP_NAME[k] || k} ${dateStr.slice(5).replace('-', '/')}`).join(' · ');
         if (swapTo || restoreTare) {
             const cg = ciCages.find(x => String(x.id) === ciCurrent);
@@ -2892,7 +3051,8 @@ async function ciSave() {
             number: savedCage ? savedCage.number : ciCurrent,
             water: feed.waterGiven, food: feed.foodGiven,
             cc: feed.doseCc || 0, stock: feed.stockConc || null,
-            stamped: stampText
+            stamped: stampText,
+            blood: bloodN
         };
 
         const idx = ciCages.findIndex(x => String(x.id) === ciCurrent);
