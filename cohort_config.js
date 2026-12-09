@@ -465,6 +465,14 @@ function cfgDosingCard(c) {
                         <span style="font-size:0.8rem; color:var(--ink-soft);">mg/kg/day · 0 = 없음 · 결찰+램프 뒤 최근 4주 최대 섭취를 마셔도 이 값을 넘지 않게 농도를 누름 (아팠다 회복하는 첫 구간 대비)</span>
                     </div>
                 </div>
+                <div>
+                    <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:4px;">물통 최대 농도</div>
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <input type="number" step="0.1" min="0" value="${cfgShow(d.maxConc, 0)}" onchange="cfgSetDose(${i},'maxConc',this.value)"
+                               style="width:72px; padding:6px; border:1px solid #C9C5B8; border-radius:2px;">
+                        <span style="font-size:0.8rem; color:var(--ink-soft);">mg/mL · 0 = 없음 · 고농도 음수 기피(기호성 저하) 방지용 물통 농도 천장 (예: 암컷 SD rat 2.0 mg/mL)</span>
+                    </div>
+                </div>
             </div>` : ''}
 
             <div style="margin-top:10px; padding-top:10px; border-top:1px dashed var(--rule);">
@@ -568,7 +576,7 @@ function cfgToggleTimepoint(kind, tp, on) {
 function cfgSetHousing(key, val) { cfgDraft.housing[key] = cfgNum(val); cfgMarkDirty(); }
 
 function cfgSetDose(i, key, val) {
-    const numeric = ['value', 'stockConc', 'startOffset', 'endOffset', 'gainCap', 'rampDays', 'ceilingDose'];
+    const numeric = ['value', 'stockConc', 'startOffset', 'endOffset', 'gainCap', 'rampDays', 'ceilingDose', 'maxConc'];
     cfgDraft.dosing[i][key] = numeric.includes(key) ? cfgNum(val) : val;
     cfgMarkDirty();
     if (key === 'value' || key === 'endAnchor') cfgRenderBody();
@@ -632,6 +640,11 @@ function cfgValidate(c) {
             if (d.ceilingDose === null) errs.push(`'${d.substance}'의 농도 상한이 비어 있습니다 (없으면 0).`);
             else if (Number(d.ceilingDose) > 0 && !(Number(d.ceilingDose) > Number(d.value)))
                 errs.push(`'${d.substance}'의 농도 상한(${d.ceilingDose})이 목표 용량(${d.value})보다 커야 합니다.`);
+            if (d.maxConc !== undefined && d.maxConc !== null) {
+                if (Number(d.maxConc) < 0) errs.push(`'${d.substance}'의 물통 최대 농도가 음수입니다.`);
+                else if (Number(d.maxConc) > 0 && Number(d.stockConc) > 0 && Number(d.maxConc) >= Number(d.stockConc))
+                    errs.push(`'${d.substance}'의 물통 최대 농도(${d.maxConc})는 원액 농도(${d.stockConc})보다 작아야 합니다.`);
+            }
         }
     });
 

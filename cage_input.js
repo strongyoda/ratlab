@@ -2305,6 +2305,7 @@ function ciUpdateDose() {
     // 마셨을 때 rule.ceilingDose 가 되는 농도를 넘기지 않는다 — 아팠다 회복하는 첫 구간 대비.
     // 방금 잰 이번 구간도 넣는다(기준이 올라가기만 하니 안전 쪽).
     const ceilDose = Number(rule.ceilingDose) || 0;
+    const maxConc = Number(rule.maxConc) || 0;
     const sinceDates = alive.map(r => ciDateStr(r.surgeryDate)).filter(Boolean)
         .map(s => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + rampDays);
                     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); });
@@ -2325,7 +2326,7 @@ function ciUpdateDose() {
     // 7일치 장치는 2마리 기준이라 한 마리만 남은 케이지에선 정상 섭취여도 700 mL가 8~13일치로 잡혀
     // 조제를 멈췄다 — 파일럿 29번이 04G0 사망 뒤 9/26부터 약 없이 물만 들어갔다(2026-09-29 발견).
     // 결찰 직후처럼 상한 기준이 아직 없을 때만 예전대로 막는다.
-    const ceilOn = ceilDose > 0 && ceilRef > 0;
+    const ceilOn = (ceilDose > 0 && ceilRef > 0) || maxConc > 0;
     const wild = daysWorth > CI_DAYS_CAP && !ceilOn;
 
     if (missing.length || !expectedPc || !stock || !fill || wild) {
@@ -2378,6 +2379,9 @@ function ciUpdateDose() {
     const kCap = (ceilDose > 0 && ceilRef > 0) ? ceilDose * (sumBW / 1000) / (ceilRef * alive.length) : Infinity;
     const capped = k > kCap;
     if (capped) k = kCap;
+    // 물통 농도 천장(mg/mL) — 고농도 음수 기피 방지 (2026-12-09)
+    const concCapped = maxConc > 0 && k > maxConc;
+    if (concCapped) k = maxConc;
     const effTarget = k * expectedIntake / (sumBW / 1000);   // 예상대로 마시면 실제로 들어갈 양
     const needMg = (k < stock) ? (k * fill) / (1 - k / stock) : k * fill;
     const cc = needMg / stock;
@@ -2386,7 +2390,7 @@ function ciUpdateDose() {
     ciForm._doseMg = Number(needMg.toFixed(1));
     ciForm._stockConc = stock;
     ciForm._doseGain = gi.gain;
-    ciForm._doseCeilRef = capped ? Number(ceilRef.toFixed(1)) : null;
+    ciForm._doseCeilRef = (capped && !concCapped) ? Number(ceilRef.toFixed(1)) : null;
 
     const deadNow = occ.length - alive.length;
     const partial = started.filter(r => !((ciForm.rats && ciForm.rats[r.ratId]) || {}).dead).length !== alive.length;
@@ -2399,9 +2403,11 @@ function ciUpdateDose() {
         <div style="font-size:0.75rem; opacity:0.88;">
             총체중 <span class="mono">${sumBW.toFixed(0)}</span>g · 목표 <span class="mono">${rule.value}</span> mg/kg/day${gi.gain > 1
                 ? ` × 이득 <span class="mono" style="color:var(--stock-canary);">${gi.gain.toFixed(2)}</span> = <span class="mono">${targetValue.toFixed(0)}</span><span style="opacity:0.8;"> (${ciEsc(gi.why)}, 상한 ${gi.cap})</span>`
-                : (gi.cap > 1 ? `<span style="opacity:0.8;"> · 이득 1.00 (${ciEsc(gi.why)})</span>` : '')}${capped
+                : (gi.cap > 1 ? `<span style="opacity:0.8;"> · 이득 1.00 (${ciEsc(gi.why)})</span>` : '')}${concCapped
+                ? `<br><span style="color:var(--stock-canary);">최대 농도 상한 적용</span> — 음수 기피 방지를 위해 통 농도를 <span class="mono">${maxConc}</span> mg/mL로 제한했습니다. 예상대로 마시면 <span class="mono">${effTarget.toFixed(0)}</span> mg/kg/day<br>`
+                : (capped
                 ? `<br><span style="color:var(--stock-canary);">농도 상한 적용</span> — 최근 4주 최대 <span class="mono">${ceilRef.toFixed(0)}</span>mL/마리를 마셔도 <span class="mono">${ceilDose}</span>을 넘지 않게 낮췄습니다. 예상대로 마시면 <span class="mono">${effTarget.toFixed(0)}</span>mg/kg/day<br>`
-                : ''} · 필요 <span class="mono">${needMg.toFixed(0)}</span>mg
+                : '')} · 통 농도 <span class="mono">${k.toFixed(2)}</span> mg/mL · 필요 <span class="mono">${needMg.toFixed(0)}</span>mg
             · 예상섭취 <span class="mono">${expectedIntake.toFixed(0)}</span>mL<span style="opacity:0.8;"> (${pcSource})</span>
             · 채우는 물은 <b class="mono">${daysWorth.toFixed(1)}일치</b>${daysWorth > 5 ? ' ⚠' : ''}
             · 원액 <span class="mono">${stock}</span>mg/mL · 통 안 총량 <span class="mono">${totalVol.toFixed(0)}</span>mL

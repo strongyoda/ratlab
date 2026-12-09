@@ -689,6 +689,7 @@ function prepCoefFor(ctx) {
                                          skip: doseDietSkip(cfg, occ, today) });
 
     const ceilDose = Number(rule.ceilingDose) || 0;
+    const maxConc = Number(rule.maxConc) || 0;
     const sinces = surgs.filter(Boolean).map(s => doseShift(s, rampDays));
     const ceilSince = (sinces.length && sinces.length === n) ? sinces.sort().pop() : null;
     const ceilRef = ceilDose > 0 ? doseCeilingRef(doseRowsAfterDiet(rows, base.since), { since: ceilSince, today }) : null;
@@ -698,13 +699,17 @@ function prepCoefFor(ctx) {
     // 실제 조제(ciUpdateDose)는 그날 채우는 양으로 판정하므로 여기만 맞춘다.
     const stdOpts = fillOptions({ waterFill: h.waterFill, waterFillLong: h.waterFillLong });
     const maxFill = Math.max(...(stdOpts.length ? stdOpts : fillOptions(h).length ? fillOptions(h) : [700]));
-    const out = { pc, bw, n, gain: gi.gain, k: null, capped: false };
+    const out = { pc, bw, n, gain: gi.gain, k: null, capped: false, concCapped: false };
     // 농도 상한이 걸리면 7일치 판정을 건너뛴다 — 한 마리 남은 케이지가 '비정상'으로 빠지지 않게 (케이지별 입력과 같은 판정)
-    if (pc && bw && n && (pcUsableForPrep(pc, n, maxFill) || (ceilDose > 0 && ceilRef > 0) || dietGuess)) {
+    if (pc && bw && n && (pcUsableForPrep(pc, n, maxFill) || (ceilDose > 0 && ceilRef > 0) || maxConc > 0 || dietGuess)) {
         out.k = Number(rule.value) * gi.gain * (bw / 1000) / (pc * n);
         if (ceilRef > 0) {
             const kCap = ceilDose * (bw / 1000) / (ceilRef * n);
             if (out.k > kCap) { out.k = kCap; out.capped = true; }
+        }
+        // 물통 농도 천장(mg/mL) — 고농도 기호성 저하(음수 기피, Hernandez 2026 ≥2.5 mg/mL) 방지 (2026-12-09)
+        if (maxConc > 0 && out.k > maxConc) {
+            out.k = maxConc; out.concCapped = true;
         }
     }
     return out;
