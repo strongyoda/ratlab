@@ -582,7 +582,9 @@ function doseGainFor(rows, rule, opts) {
         // '농도 × 실제 마신 양 ÷ 체중 ÷ 마리·일'이라 구간이 길어도 정확하다.
         // 빼두면 주 2회꼴(금→월)로 부족분이 통째로 사라져 이득이 실제보다 빨리 풀린다.
         // (2026-09-21 사용자 결정)
-        if ((r.flags || []).length) return;
+        // MR일은 MR실 내려가기 전에 물통을 정상 측정해 waterAt 으로 끊은 금→월 3일치 구간이라
+        // 장부에 포함한다. BP일(가열·단수·추가 탈착)·수술일·이상·재실변동·사망발생 등은 그대로 제외 (2026-12-09).
+        if ((r.flags || []).some(f => f !== 'MR일')) return;
         // 고염식 중단 전환 주에 끝난 구간은 장부에 넣지 않는다 (doseDietWindow 주석). skip = { after, through }
         if (o.skip && r.dateStr > o.skip.after && r.dateStr <= o.skip.through) return;
         const kgd = rowKgDays(r);
