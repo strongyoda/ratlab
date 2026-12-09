@@ -1103,7 +1103,17 @@ function ciRenderForm() {
                 <input type="number" value="${ciEsc(ciForm.bottleCount)}" oninput="ciSet('bottleCount', this.value)"
                        aria-label="물통 개수" style="width:100%; height:42px;">
             </div>` : ''}`}
-            ${ciForm.noFood ? '' : `
+            ${ciForm.noFood ? `
+            <div style="flex:1; min-width:140px; padding:8px 10px; background:var(--paper); border:1px dashed var(--rule); border-radius:2px; font-size:0.8rem;">
+                <div style="color:var(--ink-soft); margin-bottom:2px;">사료 그대로 둠</div>
+                <div>
+                    내일 기준 <b id="ci-s4-fr" class="mono" style="color:${ciForm.foodRemaining === '' ? 'var(--stamp)' : 'var(--ink)'};">${ciForm.foodRemaining === '' ? '미입력 (저장 불가)' : ciForm.foodRemaining + ' g'}</b>
+                </div>
+                <button type="button" onclick="ciToggleNoFood(false)"
+                        style="margin-top:6px; padding:4px 8px; background:var(--sheet); color:var(--ink-blue); border:1px solid var(--ink-blue); border-radius:2px; font-size:0.75rem; font-weight:700; cursor:pointer;">
+                    사료 리필 입력으로 전환
+                </button>
+            </div>` : `
             <div style="flex:1; min-width:120px;">
                 <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:3px;">채운 사료 (g)</div>
                 <input type="number" inputmode="decimal" value="${ciEsc(ciForm.foodGiven)}"
@@ -1571,6 +1581,11 @@ function ciSyncDerived() {
     const brec = document.getElementById('ci-bottle-rec'); if (brec) brec.innerHTML = ciBottleRecHtml();
     set('ci-nr-wr', (ciForm.waterRemaining || '-') + ' g');
     set('ci-nr-fr', (ciForm.foodRemaining || '-') + ' g');
+    const s4fr = document.getElementById('ci-s4-fr');
+    if (s4fr) {
+        s4fr.textContent = ciForm.foodRemaining === '' ? '미입력 (저장 불가)' : ciForm.foodRemaining + ' g';
+        s4fr.style.color = ciForm.foodRemaining === '' ? 'var(--stamp)' : 'var(--ink)';
+    }
 }
 
 function ciSetRat(ratId, key, val) {
@@ -1653,11 +1668,22 @@ function ciToggleBP(on) {
 function ciToggleProcedure(on) {
     ciToggleFlag('처치일', on);
     if (on) {
+        const h = (ciConfig && ciConfig.housing) || {};
+        const last = ciBaseline(ciCurrent);
         ciToggleFlag('수술일', false);
         ciToggleFlag('BP일', false);
-        ciForm.waterRemaining = ''; ciForm.foodRemaining = '';
+        // MR일은 물만 내려가기 전 값으로 따로 받는다. 사료는 저녁 라운딩 때 정상적으로 재므로
+        // 이미 입력해 둔 사료 잔량은 지우지 않는다 (2026-12-09).
+        ciForm.waterRemaining = '';
         ciForm.waterScale = ''; ciForm.handlings = '';
-        ciForm.noWater = false;      // 안 채우면 다음 구간의 기준이 사라진다
+        if (ciForm.noWater) {
+            ciForm.noWater = false;      // 안 채우면 다음 구간의 기준이 사라진다
+            ciForm.waterGiven = last ? (last.waterGiven ?? h.waterFill ?? 600) : (h.waterFill ?? 600);
+        }
+        if (ciForm.noFood && ciForm.foodRemaining === '') {
+            ciForm.noFood = false;       // 빈 잔량 + 그대로 둠이면 foodGiven=0 으로 저장돼 다음 날 마이너스가 된다
+            ciForm.foodGiven = h.foodFill ?? 250;
+        }
     }
     ciForm.waterTime = '';
     ciRenderForm();
@@ -2633,6 +2659,40 @@ async function ciSave() {
     if (!measured && !filled) {
         ciSaving = false; ciBusy(false);
         return alert('입력된 값이 없습니다.');
+    }
+
+    // ── 다음 구간 기준(물·사료 채움)이 0으로 굳는 사고 차단 (2026-12-09) ──
+    // 12/7 MR일(10번 케이지)처럼 '사료 그대로 둠' + 빈 잔량 → foodGiven=0 이 무경고 저장되면
+    // 다음 라운딩 섭취량이 마이너스로 깨진다. 전원 사망으로 케이지가 비는 경우만 예외.
+    const allDead = occ.length > 0 && deadPicked.length === occ.length;
+    if (!allDead) {
+        if (ciForm.noFood && ciForm.foodRemaining === '') {
+            ciSaving = false; ciBusy(false);
+            return alert('「사료 그대로 둠」이 켜져 있는데 1단계 사료 잔량이 비어 있습니다.\n\n' +
+                         '이대로 저장하면 채운 사료가 0 g으로 기록되어 다음 라운딩 섭취량이 마이너스가 됩니다.\n\n' +
+                         '· 사료를 그대로 두려면 1단계에 지금 사료 잔량을 입력하세요.\n' +
+                         '· 사료를 새로 채웠으면 2단계 「사료 그대로 둠」을 끄고 4단계 채운 사료를 입력하세요.');
+        }
+        if (ciForm.noWater && ciForm.waterRemaining === '') {
+            ciSaving = false; ciBusy(false);
+            return alert('「물 그대로 둠」이 켜져 있는데 1단계 물 잔량이 비어 있습니다.\n\n' +
+                         '이대로 저장하면 채운 물이 0 mL로 기록되어 다음 라운딩 섭취량·투약 계산이 깨집니다.\n\n' +
+                         '· 물을 그대로 두려면 1단계에 물 잔량을 입력하세요.\n' +
+                         '· 물을 새로 갈았으면 2단계 「물 그대로 둠」을 끄세요.');
+        }
+        if (!ciForm.noFood && !(Number(ciForm.foodGiven) > 0)) {
+            ciSaving = false; ciBusy(false);
+            return alert('4단계 「채운 사료」가 0 g 이하이거나 비어 있습니다.\n\n' +
+                         '이대로 저장하면 다음 라운딩 사료 섭취량이 마이너스가 됩니다. 채운 사료 무게(g)를 입력한 뒤 저장하세요.');
+        }
+        if (ciForm.noFood && !(Number(ciForm.foodGiven) > 0)) {
+            if (!confirm('사료 잔량이 0 g인데 「사료 그대로 둠」이 켜져 있습니다.\n\n' +
+                         '실제로 사료를 새로 채웠다면 취소하고 「사료 그대로 둠」을 끈 뒤 채운 사료를 입력하세요.\n' +
+                         '정말 사료 없이 그대로 둘까요?')) {
+                ciSaving = false; ciBusy(false);
+                return;
+            }
+        }
     }
 
     // 물을 가는 날은 새 통을 건다 (2026-11-09 사용자). 그 통의 빈 무게를 안 넣었으면 등록된 값으로 뺀 것이라 한 번 묻는다.
