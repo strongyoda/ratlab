@@ -841,32 +841,48 @@ async function loadDetailData(forceId = null) {
                 </div>
             </div>
 
-            <div id="mr-scans-section-${docId}"></div>
-
             <div class="card">
-                <h4 style="color:var(--ink); margin-top:0; border-bottom:1px solid var(--ink); padding-bottom:6px;">사진 및 결과 기록</h4>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--ink); padding-bottom:8px; margin-bottom:10px;">
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <h4 style="color:var(--ink); margin:0;">사진 · MR 갤러리</h4>
+                        <div style="display:inline-flex; gap:4px;">
+                            <button type="button" id="media-tab-${docId}-all" onclick="if(typeof mrFilterGallery==='function') mrFilterGallery('${docId}','all')"
+                                    style="padding:3px 9px; font-size:0.76rem; font-weight:700; border-radius:2px; border:1px solid var(--ink); background:var(--ink); color:#fff; cursor:pointer;">전체</button>
+                            <button type="button" id="media-tab-${docId}-mr" onclick="if(typeof mrFilterGallery==='function') mrFilterGallery('${docId}','mr')"
+                                    style="padding:3px 9px; font-size:0.76rem; font-weight:700; border-radius:2px; border:1px solid var(--rule); background:var(--sheet); color:var(--ink); cursor:pointer;">MR</button>
+                            <button type="button" id="media-tab-${docId}-photo" onclick="if(typeof mrFilterGallery==='function') mrFilterGallery('${docId}','photo')"
+                                    style="padding:3px 9px; font-size:0.76rem; font-weight:700; border-radius:2px; border:1px solid var(--rule); background:var(--sheet); color:var(--ink); cursor:pointer;">사진</button>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="btn-small btn-green" onclick="document.getElementById('photo-upload-input-${docId}').click()" style="padding:5px 10px;">+ 사진 추가</button>
+                        <button type="button" class="btn-small btn-blue" onclick="document.getElementById('mr-dir-input-${docId}').click()" style="padding:5px 10px;">+ MR 폴더</button>
+                        <button type="button" class="btn-small" onclick="document.getElementById('mr-file-input-${docId}').click()" style="padding:5px 9px; background:var(--sheet); color:var(--ink); border:1px solid var(--rule);">+ NIfTI</button>
+                    </div>
+                    <input type="file" id="photo-upload-input-${docId}" accept="image/*" multiple style="display:none;" onchange="handlePhotoSelect(event, '${docId}')">
+                    <input type="file" id="mr-dir-input-${docId}" webkitdirectory directory multiple style="display:none;" onchange="if(typeof mrHandleFileInput==='function') mrHandleFileInput(event, '${docId}', '${chEsc(id)}')">
+                    <input type="file" id="mr-file-input-${docId}" accept=".nii,.gz,.nrrd" multiple style="display:none;" onchange="if(typeof mrHandleFileInput==='function') mrHandleFileInput(event, '${docId}', '${chEsc(id)}')">
+                </div>
 
                 <div id="photo-dropzone-${docId}"
-                        style="border: 2px dashed var(--ink); border-radius: 2px; padding: 20px; text-align: center; background: var(--paper); cursor: pointer; margin-bottom:15px; transition: 0.2s;"
-                        ondragover="event.preventDefault(); this.style.background='var(--stock-green-soft)'; this.style.borderColor='var(--approve)';"
-                        ondragleave="this.style.background='var(--paper)'; this.style.borderColor='var(--ink)';"
-                        ondrop="handlePhotoDrop(event, '${docId}')"
-                        onclick="document.getElementById('photo-upload-input-${docId}').click()">
-                    <i class="material-icons" aria-hidden="true" style="font-size:2rem; margin-bottom:10px; color:var(--ink);">photo_camera</i>
-                    <div style="font-weight:bold; color:#333;">여기로 사진을 드래그하거나 클릭하여 선택하세요</div>
-                    <div style="font-size:0.85rem; color:var(--ink-soft); margin-top:5px;">(Ctrl+V 복사/붙여넣기도 지원합니다. <b>여러 장 선택 가능</b>)</div>
-                    <input type="file" id="photo-upload-input-${docId}" accept="image/*" multiple style="display:none;" onchange="handlePhotoSelect(event, '${docId}')">
+                     style="border:1px dashed var(--rule); border-radius:2px; padding:10px 14px; text-align:center; background:var(--paper); margin-bottom:12px; font-size:0.8rem; color:var(--ink-soft); transition:0.15s;"
+                     ondragover="event.preventDefault(); this.style.background='var(--stock-blue-soft)'; this.style.borderColor='var(--ink-blue)'; this.style.color='var(--ink)';"
+                     ondragleave="this.style.background='var(--paper)'; this.style.borderColor='var(--rule)'; this.style.color='var(--ink-soft)';"
+                     ondrop="if(typeof mrUnifiedDrop==='function'){mrUnifiedDrop(event,'${docId}','${chEsc(id)}')}else{handlePhotoDrop(event,'${docId}')}">
+                    사진(JPG/PNG) 또는 Bruker MR 폴더·<span class="mono">.nii.gz</span>를 여기에 끌어다 놓으세요 <span style="color:var(--ink-soft);">· 사진은 <span class="mono">Ctrl+V</span> 붙여넣기 가능</span>
                 </div>
 
-                <div id="photo-staging-area-${docId}" style="display:none; margin-bottom:15px; background:var(--sheet); border:1px solid var(--rule); border-radius:2px; padding:15px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--navy); padding-bottom:8px; margin-bottom:10px;">
-                        <h5 style="margin:0; color:var(--navy);">📤 업로드 대기 목록 (개별 설정 후 업로드)</h5>
+                <div id="photo-staging-area-${docId}" style="display:none; margin-bottom:12px; background:var(--sheet); border:1px solid var(--ink); border-radius:2px; padding:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:6px; margin-bottom:10px;">
+                        <h5 style="margin:0; color:var(--ink);">사진 업로드 대기 목록</h5>
                     </div>
                     <div id="photo-staging-list-${docId}" style="display:flex; flex-direction:column; gap:10px; max-height:400px; overflow-y:auto; margin-bottom:10px; padding-right:5px;"></div>
-                    <button id="photo-upload-all-btn-${docId}" class="btn btn-green" onclick="uploadAllStagedPhotos('${docId}')" style="width:100%; font-size:1rem; padding:10px; font-weight:bold;">🚀 준비된 사진 모두 업로드</button>
+                    <button id="photo-upload-all-btn-${docId}" class="btn btn-green" onclick="uploadAllStagedPhotos('${docId}')" style="width:100%; font-size:0.95rem; padding:9px; font-weight:bold;">준비된 사진 모두 업로드</button>
                 </div>
 
-                <div id="photo-gallery" style="display:flex; gap:15px; flex-wrap:wrap;">
+                <div id="mr-staging-${docId}" style="display:none; margin-bottom:12px; padding:12px; border:1px solid var(--ink); border-radius:2px; background:var(--paper);"></div>
+
+                <div id="photo-gallery" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(136px, 150px)); gap:10px;">
                     ${photoHtml}
                 </div>
             </div>

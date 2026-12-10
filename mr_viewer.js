@@ -10,12 +10,18 @@
 
 const MR_WORKER_URL = 'https://rlm-mr-api.dawonyoowork.workers.dev';
 const MR_NIIVUE_CDN = 'https://cdn.jsdelivr.net/npm/@niivue/niivue@0.46.0/+esm';
+const MR_MEM_CACHE_MAX = 15;
+const MR_DISK_CACHE_MAX = 30;
+const MR_DISK_CACHE_NAME = 'rlm-mr-blob-v1';
 
 let mrStaged = [];          // 업로드 대기 목록
 let mrStageDocId = null;
 let mrStageRatId = null;
 let mrCurrentList = [];     // 현재 상세 페이지 개체의 mrScans
 let mrCurrentDocId = null;
+let mrGalleryFilter = 'all'; // 'all' | 'mr' | 'photo'
+let mrLoadSeq = 0;          // 빠른 탭 전환 시 이전 응답 무시용 시퀀스
+const mrBlobCache = new Map(); // key -> Blob (메모리 LRU 캐시)
 let mrNvModule = null;      // 동적 로드된 NiiVue 모듈 캐시
 let mrNv = null;            // NiiVue 인스턴스
 let mrViewerState = {
@@ -42,78 +48,179 @@ function mrFmtBytes(n) {
 }
 
 // ============================================================
-//  1. 랫드 상세 화면 섹션 렌더
+//  1. 랫드 상세 통합 갤러리 (사진 + MR 한눈에 보기)
 // ============================================================
+const MR_TP_WEIGHT = { 'D00':-1, 'D0':0, 'D2':2, 'W1':7, 'W2':14, 'W3':21, 'W4':28, 'W5':35, 'W6':42, 'W7':49, 'W8':56, 'W9':63, 'W10':70, 'W11':77, 'W12':84, '사망전':9990, 'Death':9990, '기타':9995, 'none':9999 };
+
+function mrTileSvg(isTof) {
+    if (isTof) {
+        return `<svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <path d="M20 34V22M20 22C20 17 15 15 11 11M20 22C20 17 25 15 29 11M14 14C14 10 17 7 20 7C23 7 26 10 26 14" stroke="#F07178" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="20" cy="7" r="2.2" fill="#FFD166"/>
+            <circle cx="11" cy="11" r="1.8" fill="#F07178"/>
+            <circle cx="29" cy="11" r="1.8" fill="#F07178"/>
+        </svg>`;
+    }
+    return `<svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <ellipse cx="20" cy="20" rx="13" ry="15" stroke="#8AB4F8" stroke-width="1.8" stroke-opacity="0.85"/>
+        <ellipse cx="20" cy="20" rx="8" ry="10" stroke="#8AB4F8" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-opacity="0.65"/>
+        <line x1="20" y1="6" x2="20" y2="34" stroke="#8AB4F8" stroke-width="1" stroke-opacity="0.45"/>
+    </svg>`;
+}
+
+function mrBuildMrTileHtml(s, idx, docId) {
+    const isTof = s.modality === 'TOF';
+    const tagBg = isTof ? 'rgba(201,37,45,0.92)' : 'rgba(43,95,138,0.92)';
+    const tpTxt = (s.timepoint && s.timepoint !== 'none') ? ` ${s.timepoint}` : '';
+    const dimsTxt = Array.isArray(s.dims) ? s.dims.join('×') : '';
+    const sizeTxt = mrFmtBytes(s.sizeBytes);
+    const subLine = s.memo ? s.memo : (isTof ? '클릭하여 3D 보기' : '클릭하여 슬라이스 보기');
+
+    const bodyHtml = s.thumb
+        ? `<img src="${s.thumb}" alt="${mrEsc(s.modality + tpTxt)}" draggable="false" style="width:100%; height:100%; object-fit:cover; display:block; user-select:none; -webkit-user-drag:none;">`
+        : `<div style="width:100%; height:100%; background:linear-gradient(160deg,#151C26 0%,#090C11 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px 8px 36px; box-sizing:border-box; gap:4px;">
+                ${mrTileSvg(isTof)}
+                ${dimsTxt ? `<div class="mono" style="font-size:0.68rem; color:#B7C4D6;">${mrEsc(dimsTxt)}</div>` : ''}
+                <div class="mono" style="font-size:0.66rem; color:#7E8FA6;">${mrEsc(sizeTxt)}</div>
+           </div>`;
+
+    return `
+    <div data-media-kind="mr" onclick="mrOpenViewer(${idx})" title="${mrEsc((s.scanDate || '') + tpTxt + ' ' + s.modality + (s.memo ? ' · ' + s.memo : ''))}"
+         style="position:relative; aspect-ratio:1/1; border:1px solid var(--ink); border-radius:2px; overflow:hidden; background:#090C11; cursor:pointer;">
+        ${bodyHtml}
+        <div class="mono" style="position:absolute; top:5px; left:5px; background:${tagBg}; color:#fff; padding:2px 6px; border-radius:2px; font-size:0.7rem; font-weight:700; pointer-events:none; z-index:5; letter-spacing:0.01em;">
+            ${isTof ? 'TOF 3D' : 'T2'}${mrEsc(tpTxt)}
+        </div>
+        <button type="button" onclick="event.stopPropagation(); mrDeleteScan('${mrEsc(docId)}', ${idx})" aria-label="MR 영상 삭제"
+                style="position:absolute; top:5px; right:5px; background:rgba(211,47,47,0.85); color:white; border:none; border-radius:50%; width:26px; height:26px; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; z-index:10;">✖</button>
+        <div style="position:absolute; bottom:0; left:0; width:100%; background:linear-gradient(to top, rgba(0,0,0,0.88) 65%, rgba(0,0,0,0.45)); color:#fff; font-size:0.72rem; padding:4px 5px; box-sizing:border-box; z-index:5; text-align:center;">
+            <div class="mono" style="color:${isTof ? '#FFB4B8' : '#A8D0F8'}; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mrEsc(s.scanDate || '-')} · ${mrEsc(sizeTxt)}</div>
+            <div style="color:#E5E7EB; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mrEsc(subLine)}</div>
+        </div>
+    </div>`;
+}
+
+function mrBuildPhotoTileHtml(p, index, docId) {
+    let rMarkHtml = '';
+    if (p.rMark && p.rMark !== 'none') {
+        let posStyle = '';
+        if (p.rMark === 'right') posStyle = 'top:50%; right:5px; transform:translateY(-50%);';
+        if (p.rMark === 'left') posStyle = 'top:50%; left:5px; transform:translateY(-50%);';
+        if (p.rMark === 'top') posStyle = 'top:5px; left:50%; transform:translateX(-50%);';
+        if (p.rMark === 'bottom') posStyle = 'bottom:28px; left:50%; transform:translateX(-50%);';
+        rMarkHtml = `<div style="position:absolute; ${posStyle} font-weight:900; color:#ffeb3b; text-shadow:1px 1px 3px #000; font-size:1.1rem; pointer-events:none; z-index:6;">R</div>`;
+    }
+    const tpTxt = (p.timepoint && p.timepoint !== 'none') ? `[${p.timepoint}]` : '';
+    const topLabel = [p.photoDate || '', tpTxt].filter(Boolean).join(' ');
+    const fName = p.originalName || '';
+    const memoTxt = p.memo || '';
+
+    return `
+    <div data-media-kind="photo" style="position:relative; aspect-ratio:1/1; border:1px solid var(--rule); border-radius:2px; overflow:hidden; background:#000;">
+        <img src="${mrEsc(p.url)}" alt="${mrEsc(fName || topLabel || '개체 사진')}" draggable="false"
+             style="width:100%; height:100%; object-fit:cover; display:block; cursor:pointer; user-select:none; -webkit-user-drag:none;"
+             onclick="openPhotoViewer(${index})">
+        ${topLabel ? `<div class="mono" style="position:absolute; top:5px; left:5px; background:rgba(35,40,46,0.9); color:var(--paper); padding:2px 6px; border-radius:2px; font-size:0.7rem; font-weight:700; pointer-events:none; z-index:5; max-width:calc(100% - 40px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mrEsc(topLabel)}</div>` : ''}
+        ${rMarkHtml}
+        <button type="button" data-del-photo="${index}" data-doc="${mrEsc(docId)}" aria-label="사진 삭제"
+                style="position:absolute; top:5px; right:5px; background:rgba(211,47,47,0.85); color:white; border:none; border-radius:50%; width:26px; height:26px; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; z-index:10;">✖</button>
+        <div style="position:absolute; bottom:0; left:0; width:100%; background:linear-gradient(to top, rgba(0,0,0,0.85) 65%, rgba(0,0,0,0.4)); color:white; font-size:0.72rem; padding:4px 5px; text-align:center; box-sizing:border-box; z-index:5; pointer-events:none;">
+            ${fName ? `<div style="color:#aed581; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mrEsc(fName)}</div>` : ''}
+            <div style="color:#E5E7EB; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mrEsc(memoTxt || (fName ? '' : '사진'))}</div>
+        </div>
+    </div>`;
+}
+
+window.mrFilterGallery = function(docId, kind) {
+    mrGalleryFilter = kind || 'all';
+    const grid = document.getElementById(`photo-gallery`);
+    if (!grid) return;
+    const tiles = grid.querySelectorAll('[data-media-kind]');
+    let visible = 0;
+    tiles.forEach(el => {
+        const show = (mrGalleryFilter === 'all') || (el.dataset.mediaKind === mrGalleryFilter);
+        el.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    const emptyEl = document.getElementById(`media-empty-${docId}`);
+    if (emptyEl) {
+        emptyEl.style.display = visible === 0 ? 'block' : 'none';
+        emptyEl.textContent = mrGalleryFilter === 'mr' ? '등록된 MR 영상이 없습니다.'
+                            : mrGalleryFilter === 'photo' ? '등록된 사진이 없습니다.'
+                            : '등록된 사진이나 MR 영상이 없습니다.';
+    }
+    ['all', 'mr', 'photo'].forEach(k => {
+        const btn = document.getElementById(`media-tab-${docId}-${k}`);
+        if (!btn) return;
+        const on = (k === mrGalleryFilter);
+        btn.style.background = on ? 'var(--ink)' : 'var(--sheet)';
+        btn.style.color = on ? '#fff' : 'var(--ink)';
+        btn.style.borderColor = on ? 'var(--ink)' : 'var(--rule)';
+    });
+};
+
 function mrRenderSection(docId, rat) {
-    const box = document.getElementById(`mr-scans-section-${docId}`);
-    if (!box) return;
     mrCurrentDocId = docId;
     mrStageDocId = docId;
     mrStageRatId = rat.ratId || docId;
+    mrGalleryFilter = 'all';
+
     const scans = Array.isArray(rat.mrScans) ? rat.mrScans.slice() : [];
-    scans.sort((a, b) => String(b.scanDate || '').localeCompare(String(a.scanDate || ''))
+    scans.sort((a, b) => String(a.scanDate || '').localeCompare(String(b.scanDate || ''))
+                      || (MR_TP_WEIGHT[a.timepoint] ?? 9999) - (MR_TP_WEIGHT[b.timepoint] ?? 9999)
                       || String(a.modality || '').localeCompare(String(b.modality || '')));
     mrCurrentList = scans;
     mrStaged = [];
 
-    const listHtml = scans.length ? scans.map((s, idx) => {
-        const isTof = s.modality === 'TOF';
-        const badgeBg = isTof ? 'var(--stock-pink-soft)' : 'var(--stock-blue-soft)';
-        const badgeBd = isTof ? 'var(--stock-pink)' : 'var(--ink-blue)';
-        const badgeFg = isTof ? '#7C2A30' : 'var(--ink-blue)';
-        const dimsTxt = Array.isArray(s.dims) ? s.dims.join('×') : '';
-        return `
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--rule); border-radius:2px; background:var(--sheet);">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:200px;">
-                <span class="mono" style="padding:2px 7px; font-size:0.76rem; font-weight:700; border-radius:2px; background:${badgeBg}; border:1px solid ${badgeBd}; color:${badgeFg};">
-                    ${isTof ? 'TOF 3D' : 'T2'}
-                </span>
-                ${s.timepoint && s.timepoint !== 'none' ? `<span class="mono" style="padding:2px 7px; font-size:0.76rem; border:1px solid var(--ink); border-radius:2px;">${mrEsc(s.timepoint)}</span>` : ''}
-                <span class="mono" style="font-size:0.82rem; color:var(--ink);">${mrEsc(s.scanDate || '-')}</span>
-                <span style="font-size:0.8rem; color:var(--ink-soft);">
-                    ${dimsTxt ? `<span class="mono">${mrEsc(dimsTxt)}</span> · ` : ''}<span class="mono">${mrFmtBytes(s.sizeBytes)}</span>
-                    ${s.originalLabel ? ` · ${mrEsc(s.originalLabel)}` : ''}
-                </span>
-                ${s.memo ? `<span style="font-size:0.8rem; color:var(--ink);">— ${mrEsc(s.memo)}</span>` : ''}
-            </div>
-            <div style="display:flex; gap:6px; flex:none;">
-                <button type="button" class="btn-small btn-blue" onclick="mrOpenViewer(${idx})" style="padding:5px 12px;">
-                    ${isTof ? '3D 보기' : '슬라이스 보기'}
-                </button>
-                <button type="button" class="btn-small btn-red" onclick="mrDeleteScan('${mrEsc(docId)}', ${idx})" style="padding:5px 9px;">삭제</button>
-            </div>
-        </div>`;
-    }).join('') : `<div style="font-size:0.83rem; color:var(--ink-soft); padding:4px 0;">등록된 MR 3D/슬라이스 영상이 없습니다.</div>`;
+    const photos = Array.isArray(window.currentRatPhotos) ? window.currentRatPhotos : [];
+    const totalCount = scans.length + photos.length;
 
-    box.innerHTML = `
-    <div class="card">
-        <h4 style="color:var(--ink); margin-top:0; border-bottom:1px solid var(--ink); padding-bottom:6px;">
-            MR 영상 <span style="font-size:0.78rem; font-weight:400; color:var(--ink-soft);">(T2 슬라이스 · TOF 3D · Cloudflare R2 비공개 저장)</span>
-        </h4>
+    // 통합 갤러리 탭 카운트 갱신
+    const setTab = (k, label) => {
+        const el = document.getElementById(`media-tab-${docId}-${k}`);
+        if (el) el.textContent = label;
+    };
+    setTab('all', `전체 ${totalCount}`);
+    setTab('mr', `MR ${scans.length}`);
+    setTab('photo', `사진 ${photos.length}`);
 
-        <div id="mr-dropzone-${mrEsc(docId)}"
-             style="border:2px dashed var(--ink); border-radius:2px; padding:16px; text-align:center; background:var(--paper); margin-bottom:12px;"
-             ondragover="event.preventDefault(); this.style.background='var(--stock-blue-soft)'; this.style.borderColor='var(--ink-blue)';"
-             ondragleave="this.style.background='var(--paper)'; this.style.borderColor='var(--ink)';"
-             ondrop="mrHandleDrop(event, '${mrEsc(docId)}', '${mrEsc(rat.ratId || docId)}')">
-            <div style="font-weight:700; color:var(--ink); font-size:0.9rem;">Bruker MR 폴더를 통째로 끌어다 놓으세요</div>
-            <div style="font-size:0.78rem; color:var(--ink-soft); margin-top:4px;">
-                T2(RARE)와 3D TOF(FLASH)만 자동 추출해 경량 <span class="mono">.nii.gz</span>로 압축 업로드합니다 (원본 fid·Localizer 자동 제외 · 기존 <span class="mono">.nii.gz/.nrrd</span> 직접 드롭 가능)
-            </div>
-            <div style="display:flex; justify-content:center; gap:8px; margin-top:10px; flex-wrap:wrap;">
-                <button type="button" class="btn-small btn-blue" onclick="document.getElementById('mr-dir-input-${mrEsc(docId)}').click()">MR 폴더 선택</button>
-                <button type="button" class="btn-small" style="background:var(--sheet); color:var(--ink); border:1px solid var(--rule);" onclick="document.getElementById('mr-file-input-${mrEsc(docId)}').click()">NIfTI / NRRD 파일 선택</button>
-            </div>
-            <input type="file" id="mr-dir-input-${mrEsc(docId)}" webkitdirectory directory multiple style="display:none;" onchange="mrHandleFileInput(event, '${mrEsc(docId)}', '${mrEsc(rat.ratId || docId)}')">
-            <input type="file" id="mr-file-input-${mrEsc(docId)}" accept=".nii,.gz,.nrrd" multiple style="display:none;" onchange="mrHandleFileInput(event, '${mrEsc(docId)}', '${mrEsc(rat.ratId || docId)}')">
-        </div>
+    const grid = document.getElementById('photo-gallery');
+    if (!grid) return;
 
-        <div id="mr-staging-${mrEsc(docId)}" style="display:none; margin-bottom:12px; padding:12px; border:1px solid var(--ink); border-radius:2px; background:var(--paper);"></div>
+    // 사진 + MR을 날짜·시점 순으로 한 흐름에 병합
+    const merged = [];
+    scans.forEach((s, mrIdx) => {
+        merged.push({
+            kind: 'mr',
+            date: s.scanDate || '',
+            tpW: MR_TP_WEIGHT[s.timepoint] ?? 9999,
+            order: s.modality === 'T2' ? 0 : 1,
+            ts: s.uploadedAt || '',
+            html: mrBuildMrTileHtml(s, mrIdx, docId),
+        });
+    });
+    photos.forEach((p, photoIdx) => {
+        merged.push({
+            kind: 'photo',
+            date: p.photoDate || '',
+            tpW: MR_TP_WEIGHT[p.timepoint] ?? 9999,
+            order: 2,
+            ts: p.timestamp || '',
+            html: mrBuildPhotoTileHtml(p, photoIdx, docId),
+        });
+    });
+    merged.sort((a, b) => {
+        if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
+        if (a.date && !b.date) return -1;
+        if (!a.date && b.date) return 1;
+        if (a.tpW !== b.tpW) return a.tpW - b.tpW;
+        if (a.order !== b.order) return a.order - b.order;
+        return String(a.ts).localeCompare(String(b.ts));
+    });
 
-        <div id="mr-list-${mrEsc(docId)}" style="display:flex; flex-direction:column; gap:7px;">
-            ${listHtml}
-        </div>
-    </div>`;
+    grid.innerHTML = merged.map(m => m.html).join('') +
+        `<div id="media-empty-${mrEsc(docId)}" style="display:${merged.length ? 'none' : 'block'}; grid-column:1/-1; color:var(--ink-soft); font-size:0.84rem; padding:12px 4px;">등록된 사진이나 MR 영상이 없습니다.</div>`;
+    mrFilterGallery(docId, 'all');
 }
 
 // ============================================================
@@ -128,20 +235,27 @@ function mrParseDateFromPath(path) {
     return getTodayStr();
 }
 
-async function mrCollectDroppedFiles(dataTransfer) {
-    const out = [];
+async function mrCollectDroppedMixed(dataTransfer) {
+    const mrOut = [];
+    const imgOut = [];
     const items = Array.from(dataTransfer.items || []);
+    const isImgName = (low) => /\.(png|jpe?g|webp|gif|bmp|avif|jfif)$/i.test(low);
+    const isMrName = (low) => low.endsWith('.dcm') || low === 'method' || low.endsWith('.nii') || low.endsWith('.nii.gz') || low.endsWith('.nrrd');
+
     async function walkEntry(entry, prefix) {
         if (!entry) return;
         if (entry.isFile) {
             const name = entry.name || '';
             const low = name.toLowerCase();
-            // 130MB짜리 fid 등은 절대 읽지 않고 필요한 파일만 수집
-            const want = low.endsWith('.dcm') || low === 'method' || low.endsWith('.nii') || low.endsWith('.nii.gz') || low.endsWith('.nrrd');
-            if (!want) return;
-            await new Promise(res => {
-                entry.file(f => { out.push({ file: f, relPath: prefix + name }); res(); }, () => res());
-            });
+            if (isMrName(low)) {
+                await new Promise(res => {
+                    entry.file(f => { mrOut.push({ file: f, relPath: prefix + name }); res(); }, () => res());
+                });
+            } else if (isImgName(low)) {
+                await new Promise(res => {
+                    entry.file(f => { imgOut.push(f); res(); }, () => res());
+                });
+            }
         } else if (entry.isDirectory) {
             const reader = entry.createReader();
             const readAll = async () => {
@@ -157,25 +271,39 @@ async function mrCollectDroppedFiles(dataTransfer) {
     if (entries.length) {
         for (const e of entries) await walkEntry(e, '');
     } else {
-        Array.from(dataTransfer.files || []).forEach(f => out.push({ file: f, relPath: f.webkitRelativePath || f.name }));
+        Array.from(dataTransfer.files || []).forEach(f => {
+            const low = (f.name || '').toLowerCase();
+            if (isMrName(low)) mrOut.push({ file: f, relPath: f.webkitRelativePath || f.name });
+            else if ((f.type && f.type.startsWith('image/')) || isImgName(low)) imgOut.push(f);
+        });
     }
-    return out;
+    return { mrFiles: mrOut, imgFiles: imgOut };
 }
 
-window.mrHandleDrop = async function(e, docId, ratId) {
+window.mrUnifiedDrop = async function(e, docId, ratId) {
     e.preventDefault();
-    const dz = document.getElementById(`mr-dropzone-${docId}`);
-    if (dz) { dz.style.background = 'var(--paper)'; dz.style.borderColor = 'var(--ink)'; }
+    const dz = document.getElementById(`photo-dropzone-${docId}`);
+    if (dz) { dz.style.background = 'var(--paper)'; dz.style.borderColor = 'var(--rule)'; dz.style.color = 'var(--ink-soft)'; }
     const box = document.getElementById(`mr-staging-${docId}`);
-    if (box) { box.style.display = 'block'; box.innerHTML = `<div style="font-size:0.85rem; color:var(--ink-soft);">MR 폴더 스캔 중... (원본 fid 제외)</div>`; }
     try {
-        const files = await mrCollectDroppedFiles(e.dataTransfer);
-        await mrStageFiles(files, docId, ratId);
+        const { mrFiles, imgFiles } = await mrCollectDroppedMixed(e.dataTransfer);
+        if (imgFiles.length && typeof addFilesToStage === 'function') {
+            addFilesToStage(imgFiles, docId);
+        }
+        if (mrFiles.length) {
+            if (box) { box.style.display = 'block'; box.innerHTML = `<div style="font-size:0.84rem; color:var(--ink-soft);">MR 폴더 스캔 중... (원본 fid 제외)</div>`; }
+            await mrStageFiles(mrFiles, docId, ratId);
+        }
+        if (!imgFiles.length && !mrFiles.length) {
+            alert('사진(JPG/PNG 등) 또는 MR 폴더(DICOM / .nii.gz / .nrrd)를 끌어다 놓아주세요.');
+        }
     } catch (err) {
         console.error(err);
-        alert('폴더 스캔 실패: ' + err.message);
+        alert('파일 스캔 실패: ' + err.message);
     }
 };
+
+window.mrHandleDrop = window.mrUnifiedDrop;
 
 window.mrHandleFileInput = async function(e, docId, ratId) {
     const raw = Array.from(e.target.files || []);
@@ -524,7 +652,84 @@ async function mrGzipUint8(bytes) {
     return await resp.blob();
 }
 
-async function mrDicomSeriesToNiiGz(files, smooth3d = false, onProg = null) {
+function mrMakeThumbFromUint8(u8Vol, nx, ny, nz, isTof) {
+    if (typeof document === 'undefined' || !document.createElement || !nx || !ny || !nz) return null;
+    try {
+        const sliceSz = nx * ny;
+        const proj = new Uint8Array(sliceSz);
+        if (isTof) {
+            // Axial MIP (전체 Z 최대강도 투영 → 윌리스환 혈관 썸네일)
+            for (let z = 0; z < nz; z++) {
+                const zOff = z * sliceSz;
+                for (let i = 0; i < sliceSz; i++) {
+                    const v = u8Vol[zOff + i];
+                    if (v > proj[i]) proj[i] = v;
+                }
+            }
+        } else {
+            // T2 중앙 슬라이스
+            const zMid = Math.floor(nz / 2) * sliceSz;
+            for (let i = 0; i < sliceSz; i++) proj[i] = u8Vol[zMid + i];
+        }
+
+        // 밝기 스트레치 (상위 퍼센타일 기준)
+        const sample = [];
+        const step = Math.max(1, Math.floor(sliceSz / 4096));
+        for (let i = 0; i < sliceSz; i += step) sample.push(proj[i]);
+        sample.sort((a, b) => a - b);
+        const pLo = isTof ? (sample[Math.floor(sample.length * 0.30)] || 0) : (sample[Math.floor(sample.length * 0.02)] || 0);
+        const pHi = Math.max(pLo + 10, sample[Math.min(sample.length - 1, Math.floor(sample.length * (isTof ? 0.996 : 0.99)))] || 255);
+        const inv = 1 / (pHi - pLo);
+
+        const src = document.createElement('canvas');
+        src.width = nx; src.height = ny;
+        const sctx = src.getContext('2d');
+        const imgData = sctx.createImageData(nx, ny);
+        const d = imgData.data;
+
+        for (let i = 0; i < sliceSz; i++) {
+            const t = Math.max(0, Math.min(1, (proj[i] - pLo) * inv));
+            const o = i * 4;
+            if (isTof) {
+                // 어두운 배경 + 붉은/금빛 혈관 강조 MIP
+                if (t < 0.25) {
+                    const b = Math.round(t * 70);
+                    d[o] = 10 + b; d[o + 1] = 12 + b; d[o + 2] = 18 + Math.round(b * 1.1);
+                } else if (t < 0.65) {
+                    const u = (t - 0.25) / 0.40;
+                    d[o] = Math.round(40 + u * 195);
+                    d[o + 1] = Math.round(22 + u * 58);
+                    d[o + 2] = Math.round(28 + u * 30);
+                } else {
+                    const u = (t - 0.65) / 0.35;
+                    d[o] = 255;
+                    d[o + 1] = Math.round(85 + u * 165);
+                    d[o + 2] = Math.round(58 + u * 175);
+                }
+            } else {
+                const g = Math.round(t * 255);
+                d[o] = g; d[o + 1] = g; d[o + 2] = g;
+            }
+            d[o + 3] = 255;
+        }
+        sctx.putImageData(imgData, 0, 0);
+
+        const out = document.createElement('canvas');
+        out.width = 160; out.height = 160;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#07090D';
+        octx.fillRect(0, 0, 160, 160);
+        const scale = Math.min(160 / nx, 160 / ny);
+        const dw = Math.round(nx * scale), dh = Math.round(ny * scale);
+        octx.drawImage(src, Math.round((160 - dw) / 2), Math.round((160 - dh) / 2), dw, dh);
+        return out.toDataURL('image/jpeg', 0.74);
+    } catch (e) {
+        console.warn('MR 썸네일 생성 건너뜀:', e);
+        return null;
+    }
+}
+
+async function mrDicomSeriesToNiiGz(files, smooth3d = false, onProg = null, modality = 'T2') {
     const slices = [];
     for (let i = 0; i < files.length; i++) {
         if (onProg && (i % 20 === 0 || i === files.length - 1)) onProg(`DICOM 읽는 중 (${i + 1}/${files.length})`);
@@ -623,17 +828,68 @@ async function mrDicomSeriesToNiiGz(files, smooth3d = false, onProg = null) {
         nii[352 + i] = v <= 0 ? 0 : (v >= 255 ? 255 : Math.round(v));
     }
 
+    const thumb = mrMakeThumbFromUint8(nii.subarray(352), nx, ny, nz, modality === 'TOF');
     const gzBlob = await mrGzipUint8(nii);
     return {
         blob: gzBlob,
         dims: [nx, ny, nz],
         spacing: [Number(dx.toFixed(4)), Number(dy.toFixed(4)), Number(dz.toFixed(4))],
+        thumb: thumb,
     };
 }
 
 // ============================================================
-//  4. Cloudflare R2 인증 통신 (Firebase Auth ID 토큰)
+//  4. Cloudflare R2 인증 통신 + 로컬 캐시 (메모리 LRU + Cache API)
 // ============================================================
+function mrCacheReqUrl(key) {
+    try { return new URL('/__rlm_mr_cache__/' + encodeURIComponent(key), window.location.origin).href; }
+    catch { return null; }
+}
+
+function mrMemCacheGet(key) {
+    if (!mrBlobCache.has(key)) return null;
+    const blob = mrBlobCache.get(key);
+    mrBlobCache.delete(key);
+    mrBlobCache.set(key, blob);
+    return blob;
+}
+
+function mrMemCacheSet(key, blob) {
+    if (mrBlobCache.has(key)) mrBlobCache.delete(key);
+    mrBlobCache.set(key, blob);
+    while (mrBlobCache.size > MR_MEM_CACHE_MAX) {
+        const oldest = mrBlobCache.keys().next().value;
+        mrBlobCache.delete(oldest);
+    }
+}
+
+async function mrCachePut(key, blob) {
+    mrMemCacheSet(key, blob);
+    if (typeof caches === 'undefined') return;
+    const url = mrCacheReqUrl(key);
+    if (!url) return;
+    try {
+        const cache = await caches.open(MR_DISK_CACHE_NAME);
+        await cache.put(url, new Response(blob, { headers: { 'Content-Type': blob.type || 'application/gzip' } }));
+        const keys = await cache.keys();
+        if (keys.length > MR_DISK_CACHE_MAX) {
+            for (let i = 0; i < keys.length - MR_DISK_CACHE_MAX; i++) await cache.delete(keys[i]);
+        }
+    } catch (e) { console.warn('MR 로컬 캐시 저장 생략:', e); }
+}
+
+async function mrCacheDelete(key) {
+    if (!key) return;
+    mrBlobCache.delete(key);
+    if (typeof caches === 'undefined') return;
+    const url = mrCacheReqUrl(key);
+    if (!url) return;
+    try {
+        const cache = await caches.open(MR_DISK_CACHE_NAME);
+        await cache.delete(url);
+    } catch {}
+}
+
 async function mrAuthHeader() {
     const user = firebase.auth().currentUser;
     if (!user) throw new Error('로그인이 필요합니다');
@@ -652,9 +908,29 @@ async function mrR2Put(key, blob, contentType = 'application/gzip') {
 }
 
 async function mrR2GetBlob(key) {
+    const mem = mrMemCacheGet(key);
+    if (mem) return { blob: mem, source: 'memory' };
+
+    if (typeof caches !== 'undefined') {
+        const url = mrCacheReqUrl(key);
+        if (url) {
+            try {
+                const cache = await caches.open(MR_DISK_CACHE_NAME);
+                const hit = await cache.match(url);
+                if (hit) {
+                    const blob = await hit.blob();
+                    mrMemCacheSet(key, blob);
+                    return { blob, source: 'disk' };
+                }
+            } catch {}
+        }
+    }
+
     const resp = await fetch(`${MR_WORKER_URL}/${key}`, { method: 'GET', headers: await mrAuthHeader() });
     if (!resp.ok) throw new Error(`R2 영상 불러오기 실패 (${resp.status})`);
-    return await resp.blob();
+    const blob = await resp.blob();
+    mrCachePut(key, blob);
+    return { blob, source: 'r2' };
 }
 
 async function mrR2Delete(key) {
@@ -679,11 +955,11 @@ window.mrUploadSelected = async function(docId) {
         for (let i = 0; i < targets.length; i++) {
             const it = targets[i];
             const tag = `[${i + 1}/${targets.length}] ${it.modality} (${it.label})`;
-            let blob, ext = '.nii.gz', dims = null, spacing = null;
+            let blob, ext = '.nii.gz', dims = null, spacing = null, thumb = null;
 
             if (it.kind === 'dicomSeries') {
-                const res = await mrDicomSeriesToNiiGz(it.files, !!it.smooth, m => setProg(`${tag} · ${m}`));
-                blob = res.blob; dims = res.dims; spacing = res.spacing;
+                const res = await mrDicomSeriesToNiiGz(it.files, !!it.smooth, m => setProg(`${tag} · ${m}`), it.modality);
+                blob = res.blob; dims = res.dims; spacing = res.spacing; thumb = res.thumb || null;
             } else {
                 setProg(`${tag} · 파일 준비 중...`);
                 blob = it.file;
@@ -696,8 +972,9 @@ window.mrUploadSelected = async function(docId) {
             const key = `mr/${safeRat}/${scanId}_${tpSafe}_${it.modality}${ext}`;
             setProg(`${tag} · Cloudflare R2 업로드 중 (${mrFmtBytes(blob.size)})...`);
             await mrR2Put(key, blob, ext === '.nii.gz' ? 'application/gzip' : 'application/octet-stream');
+            await mrCachePut(key, blob);
 
-            uploaded.push({
+            const rec = {
                 id: scanId,
                 key: key,
                 ext: ext,
@@ -712,7 +989,9 @@ window.mrUploadSelected = async function(docId) {
                 smoothed: !!it.smooth,
                 uploadedAt: new Date().toISOString(),
                 uploadedBy: by,
-            });
+            };
+            if (thumb) rec.thumb = thumb;
+            uploaded.push(rec);
         }
 
         setProg('Firestore 기록 저장 중...');
@@ -736,7 +1015,10 @@ window.mrDeleteScan = async function(docId, idx) {
     if (!s) return;
     if (!confirm(`${s.scanDate || ''} ${s.timepoint || ''} ${s.modality} MR 영상을 삭제할까요?\nCloudflare R2 원본 파일도 함께 삭제됩니다.`)) return;
     try {
-        if (s.key) await mrR2Delete(s.key);
+        if (s.key) {
+            await mrR2Delete(s.key);
+            await mrCacheDelete(s.key);
+        }
         const docRef = db.collection('rats').doc(docId);
         const snap = await docRef.get();
         const prev = (snap.exists && Array.isArray(snap.data().mrScans)) ? snap.data().mrScans : [];
@@ -1048,6 +1330,7 @@ window.mrCapturePng = function() {
 window.mrOpenViewer = async function(idx) {
     const s = mrCurrentList[idx];
     if (!s) return;
+    const seq = ++mrLoadSeq;
     mrViewerState.idx = idx;
     const modal = mrEnsureModal();
     modal.style.display = 'flex';
@@ -1057,20 +1340,28 @@ window.mrOpenViewer = async function(idx) {
     mrSyncViewerButtons();
 
     const st = document.getElementById('mrv-status');
-    st.textContent = `Cloudflare R2에서 ${s.modality} 영상 불러오는 중 (${mrFmtBytes(s.sizeBytes)})...`;
+    const inMem = mrBlobCache.has(s.key);
+    st.textContent = inMem
+        ? `캐시에서 ${s.modality} 영상 여는 중...`
+        : `${s.modality} 영상 불러오는 중 (${mrFmtBytes(s.sizeBytes)})...`;
 
     try {
-        const nv = await mrEnsureNiivue();
+        const [nv, fetched] = await Promise.all([mrEnsureNiivue(), mrR2GetBlob(s.key)]);
+        if (seq !== mrLoadSeq) return;
         nv.setClipPlane([2, 0, 0]);
-        const blob = await mrR2GetBlob(s.key);
         if (mrViewerState.blobUrl) URL.revokeObjectURL(mrViewerState.blobUrl);
-        mrViewerState.blobUrl = URL.createObjectURL(blob);
+        mrViewerState.blobUrl = URL.createObjectURL(fetched.blob);
         const fname = (s.key || 'scan.nii.gz').split('/').pop();
         st.textContent = '3D/슬라이스 렌더링 중...';
         await nv.loadVolumes([{ url: mrViewerState.blobUrl, name: fname, colormap: 'gray' }]);
+        if (seq !== mrLoadSeq) return;
         mrApplyDisplayMode();
-        st.textContent = `완료 · ${fname}`;
+        const srcTag = fetched.source === 'memory' ? '캐시'
+                     : fetched.source === 'disk' ? '로컬 캐시'
+                     : 'R2 · 캐시 저장됨';
+        st.textContent = `완료 (${srcTag}) · ${fname}`;
     } catch (e) {
+        if (seq !== mrLoadSeq) return;
         console.error(e);
         st.textContent = '불러오기 실패: ' + e.message;
         alert('MR 영상 불러오기 실패: ' + e.message);
