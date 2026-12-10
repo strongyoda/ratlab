@@ -23,6 +23,9 @@ let mrViewerState = {
     t2Slice: 'axial',
     tofView: '3d',          // '3d' | 'multi'
     tofRender: 'vr_red',    // 'vr_red' | 'vr_silver' | 'mip'
+    dragTool: 'measurement',// 'measurement' | 'contrast' | 'pan'
+    crosshair: false,
+    radiological: true,
     volScaleMax: 100,
     blobUrl: null,
     loading: false,
@@ -792,6 +795,18 @@ function mrEnsureModal() {
             <input type="range" id="mrv-sl-clip" min="0" max="100" value="0" oninput="mrApplyClip()" style="width:85px;">
             <span id="mrv-lbl-clip" class="mono" style="width:36px;">OFF</span>
         </div>
+        <div style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
+            <span style="width:1px; height:16px; background:var(--rule); margin:0 3px;"></span>
+            <span style="color:var(--ink-soft);">우클릭:</span>
+            <button type="button" id="mrv-tool-meas" onclick="mrSetTool('measurement')" title="우클릭 드래그로 2D 슬라이스 거리(mm) 측정" style="padding:4px 8px; border-radius:2px; border:1px solid var(--ink); cursor:pointer; font-weight:700;">자 (mm)</button>
+            <button type="button" id="mrv-tool-wl" onclick="mrSetTool('contrast')" title="우클릭 드래그로 ROI 밝기·대비 자동 맞춤" style="padding:4px 8px; border-radius:2px; border:1px solid var(--ink); cursor:pointer; font-weight:700;">대비</button>
+            <button type="button" id="mrv-tool-pan" onclick="mrSetTool('pan')" title="우클릭 드래그로 2D 이동/확대" style="padding:4px 8px; border-radius:2px; border:1px solid var(--ink); cursor:pointer; font-weight:700;">이동</button>
+            <span style="width:1px; height:16px; background:var(--rule); margin:0 3px;"></span>
+            <button type="button" id="mrv-btn-xhair" onclick="mrToggleCrosshair()" style="padding:4px 8px; border-radius:2px; border:1px solid var(--rule); cursor:pointer; font-weight:700;">십자선</button>
+            <button type="button" id="mrv-btn-rl" onclick="mrToggleRadiological()" title="방사선학 시야(왼쪽=R) ↔ 해부학 시야(왼쪽=L)" style="padding:4px 8px; border-radius:2px; border:1px solid var(--rule); cursor:pointer; font-weight:700;">좌=R</button>
+            <button type="button" onclick="mrResetView()" style="padding:4px 8px; border-radius:2px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; font-weight:700;">초기화</button>
+            <button type="button" onclick="mrCapturePng()" style="padding:4px 8px; border-radius:2px; border:1px solid var(--ink-blue); background:var(--sheet); color:var(--ink-blue); cursor:pointer; font-weight:700;">PNG 캡처</button>
+        </div>
     </div>
     <div style="flex:1; position:relative; min-height:0; background:#07090D;">
         <canvas id="mrv-canvas" style="width:100%; height:100%; display:block; outline:none;"></canvas>
@@ -815,8 +830,11 @@ async function mrEnsureNiivue() {
         isColorbar: false,
         show3Dcrosshair: false,
         isOrientCube: true,
+        rulerWidth: 2,
+        rulerColor: [1, 0.85, 0.15, 0.95],
     });
     mrNv.attachTo('mrv-canvas');
+    mrNv.opts.dragMode = mrNv.dragModes.measurement;
     mrNv.addColormap('mra_red', {
         R: [0, 140, 215, 255, 255],
         G: [0,  18,  45, 165, 248],
@@ -873,6 +891,16 @@ function mrSyncViewerButtons() {
     styleBtn('mrv-r-red', mrViewerState.tofRender === 'vr_red', true);
     styleBtn('mrv-r-silver', mrViewerState.tofRender === 'vr_silver');
     styleBtn('mrv-r-mip', mrViewerState.tofRender === 'mip');
+    styleBtn('mrv-tool-meas', mrViewerState.dragTool === 'measurement');
+    styleBtn('mrv-tool-wl', mrViewerState.dragTool === 'contrast');
+    styleBtn('mrv-tool-pan', mrViewerState.dragTool === 'pan');
+    styleBtn('mrv-btn-xhair', mrViewerState.crosshair);
+    const rlBtn = document.getElementById('mrv-btn-rl');
+    if (rlBtn) {
+        rlBtn.textContent = mrViewerState.radiological ? '좌=R' : '좌=L';
+        rlBtn.style.background = mrViewerState.radiological ? 'var(--paper)' : 'var(--stock-canary-soft)';
+        rlBtn.style.color = 'var(--ink)';
+    }
 
     const tabs = document.getElementById('mrv-scan-tabs');
     if (tabs) {
@@ -887,9 +915,12 @@ function mrSyncViewerButtons() {
     }
     const hint = document.getElementById('mrv-hint');
     if (hint) {
+        const toolTxt = mrViewerState.dragTool === 'measurement' ? '우클릭 드래그: 자(mm 거리 측정)'
+                      : mrViewerState.dragTool === 'contrast' ? '우클릭 드래그: 영역 밝기·대비 맞춤'
+                      : '우클릭 드래그: 2D 화면 이동';
         hint.innerHTML = isTof
-            ? '<b>TOF 3D 조작</b><br>· 좌클릭 드래그: 360° 회전 · 휠: 확대/축소<br>· 배경 컷 55~75%: 윌리스환 혈관 강조'
-            : '<b>T2 슬라이스 조작</b><br>· 마우스 휠: 슬라이스 한 장씩 넘기기<br>· 우클릭 드래그: 밝기/대비 · 왼쪽=R';
+            ? `<b>TOF 3D 조작</b><br>· 좌클릭 드래그: 360° 회전 · 휠: 확대/축소<br>· 3D+2D 모드에서 ${toolTxt}<br>· 배경 컷 55~75%: 윌리스환 혈관 강조`
+            : `<b>T2 슬라이스 조작</b><br>· 마우스 휠: 슬라이스 한 장씩 넘기기<br>· ${toolTxt}<br>· 시야: ${mrViewerState.radiological ? '방사선학 (왼쪽=R)' : '해부학 (왼쪽=L)'}`;
     }
 }
 
@@ -925,7 +956,8 @@ function mrApplyDisplayMode() {
         mrViewerState.volScaleMax = mrRobustHigh(v.img, 0.992);
         mrNv.setColormap(v.id, 'gray');
         mrNv.setSliceType(mrViewerState.t2Slice === 'axial' ? SLICE_TYPE.AXIAL : SLICE_TYPE.MULTIPLANAR);
-        mrNv.opts.crosshairWidth = mrViewerState.t2Slice === 'axial' ? 0 : 0.6;
+        mrViewerState.crosshair = (mrViewerState.t2Slice !== 'axial');
+        mrNv.opts.crosshairWidth = mrViewerState.crosshair ? 0.6 : 0;
         mrNv.opts.gradientOpacity = 0;
         document.getElementById('mrv-sl-min').value = 3;
         document.getElementById('mrv-sl-max').value = 100;
@@ -935,7 +967,8 @@ function mrApplyDisplayMode() {
                    : mrViewerState.tofRender === 'vr_silver' ? 'mra_silver' : 'gray';
         mrNv.setColormap(v.id, cmap);
         mrNv.setSliceType(mrViewerState.tofView === '3d' ? SLICE_TYPE.RENDER : SLICE_TYPE.MULTIPLANAR);
-        mrNv.opts.crosshairWidth = mrViewerState.tofView === '3d' ? 0 : 0.5;
+        mrViewerState.crosshair = (mrViewerState.tofView !== '3d');
+        mrNv.opts.crosshairWidth = mrViewerState.crosshair ? 0.5 : 0;
         if (mrViewerState.tofRender === 'mip') {
             mrNv.setVolumeRenderIllumination(-1);
             mrNv.opts.gradientOpacity = 0;
@@ -956,6 +989,61 @@ function mrApplyDisplayMode() {
 window.mrSetT2Slice = function(m) { mrViewerState.t2Slice = m; mrApplyDisplayMode(); };
 window.mrSetTofView = function(m) { mrViewerState.tofView = m; mrApplyDisplayMode(); };
 window.mrSetTofRender = function(r) { mrViewerState.tofRender = r; mrApplyDisplayMode(); };
+
+window.mrSetTool = function(tool) {
+    mrViewerState.dragTool = tool;
+    if (mrNv && mrNv.dragModes) {
+        const map = {
+            measurement: mrNv.dragModes.measurement,
+            contrast: mrNv.dragModes.contrast,
+            pan: mrNv.dragModes.pan,
+        };
+        if (map[tool] !== undefined) mrNv.opts.dragMode = map[tool];
+        mrNv.drawScene();
+    }
+    mrSyncViewerButtons();
+};
+
+window.mrToggleCrosshair = function() {
+    mrViewerState.crosshair = !mrViewerState.crosshair;
+    if (mrNv) {
+        mrNv.opts.crosshairWidth = mrViewerState.crosshair ? 0.6 : 0;
+        mrNv.drawScene();
+    }
+    mrSyncViewerButtons();
+};
+
+window.mrToggleRadiological = function() {
+    mrViewerState.radiological = !mrViewerState.radiological;
+    if (mrNv) {
+        mrNv.setRadiologicalConvention(mrViewerState.radiological);
+    }
+    mrSyncViewerButtons();
+};
+
+window.mrResetView = function() {
+    if (!mrNv) return;
+    document.getElementById('mrv-sl-clip').value = 0;
+    document.getElementById('mrv-lbl-clip').textContent = 'OFF';
+    mrNv.setClipPlane([2, 0, 0]);
+    if (typeof mrNv.setPan2Dxyzmm === 'function') mrNv.setPan2Dxyzmm([0, 0, 0, 1]);
+    mrApplyDisplayMode();
+};
+
+window.mrCapturePng = function() {
+    const s = mrCurrentList[mrViewerState.idx];
+    const name = `${mrStageRatId || 'MR'}_${(s && s.timepoint && s.timepoint !== 'none') ? s.timepoint + '_' : ''}${s ? s.modality : 'view'}.png`;
+    if (mrNv && typeof mrNv.saveScene === 'function') {
+        mrNv.saveScene(name);
+    } else {
+        const cv = document.getElementById('mrv-canvas');
+        if (!cv) return;
+        const a = document.createElement('a');
+        a.href = cv.toDataURL('image/png');
+        a.download = name;
+        a.click();
+    }
+};
 
 window.mrOpenViewer = async function(idx) {
     const s = mrCurrentList[idx];
