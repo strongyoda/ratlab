@@ -841,6 +841,8 @@ async function loadDetailData(forceId = null) {
                 </div>
             </div>
 
+            <div id="mr-scans-section-${docId}"></div>
+
             <div class="card">
                 <h4 style="color:var(--ink); margin-top:0; border-bottom:1px solid var(--ink); padding-bottom:6px;">사진 및 결과 기록</h4>
 
@@ -895,6 +897,7 @@ async function loadDetailData(forceId = null) {
 
         // 항목별 저장 버튼 대신, 고친 것을 모아뒀다가 한 번에 저장한다
         rdInit(docId, rat);
+        if (typeof mrRenderSection === 'function') mrRenderSection(docId, rat);
         rdRefreshHints();
         rdRenderCageInfo(id, 'rd-cage-info');
 
