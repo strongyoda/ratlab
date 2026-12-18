@@ -1260,7 +1260,7 @@ const WATER_MAX_AGE_DAYS = 4;
 const WATER_REC_MARGIN = 1.3, WATER_REC_RESERVE = 50;
 const WATER_DOSE_LOW = 0.6, WATER_DOSE_HIGH = 1.5, WATER_CONC_MOVE = 1.25;
 function waterChangeVerdict(ctx) {
-    const { rows, baseRows, n, today, housing, target, newK } = ctx || {};
+    const { rows, baseRows, n, today, housing, target, newK, dailyRefresh } = ctx || {};
     const days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
     const atMs = r => (r.at && r.at.toMillis ? r.at.toMillis() : 0) || new Date(r.dateStr + 'T12:00:00').getTime();
     const asc = (rows || []).filter(r => r.dateStr && r.dateStr < today).sort((a, b) => atMs(a) - atMs(b));
@@ -1295,6 +1295,7 @@ function waterChangeVerdict(ctx) {
     // dosed === false: 투약 안 하는 케이지 — 물통 개수만 셀 때 (대시보드 「챙길 물통」)
     const dosed = ctx.dosed !== false;
     if (dosed && !(conc > 0)) must.push('통에 약이 없음');
+    if (dosed && dailyRefresh && !must.length) must.push('매일 교체 (고염식 중단군)');
     if (dosed && !must.length && ratio !== null && move !== null) {
         if (ratio < WATER_DOSE_LOW && move >= WATER_CONC_MOVE)
             better.push(`지난 구간 목표의 ${(ratio * 100).toFixed(0)}% — 새로 타면 농도 ×${move.toFixed(1)}`);
@@ -1335,11 +1336,9 @@ function pcUsableForPrep(pc, n, maxFill) {
     return pc > 0 && (maxFill / (pc * n)) <= FILL_DAYS_CAP;
 }
 
-// 30% 여유를 얹고 1 mL 단위로 올린다. 최소 5 mL.
-// 10 mL 단위로 올리던 때가 있었는데, 원액을 100 mg/mL 로 올리고 나니
-// 그 한 칸이 가루 1 g 이라 소량을 만들 때 두 배 넘게 만들게 됐다.
+// 15% 여유를 얹고 1 mL 단위로 올린다. 최소 3 mL (2026-12-18: 기존 30% + 여분 2케이지 과다 조제 절감).
 function makeVolume(needCc) {
-    return Math.max(5, Math.ceil(needCc * 1.3));
+    return Math.max(3, Math.ceil(needCc * 1.15));
 }
 
 

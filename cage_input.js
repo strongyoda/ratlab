@@ -583,7 +583,7 @@ function ciPrepPreviewCard() {
             </div>`;
         }).join('')}
         <div style="font-size:0.78rem; opacity:0.9; margin-top:6px;">
-            투약 케이지 <span class="mono">${rows.length}</span>개 · 원액 <span class="mono">${stock}</span> mg/mL · 30% 여유 포함
+            투약 케이지 <span class="mono">${rows.length}</span>개 · 원액 <span class="mono">${stock}</span> mg/mL · 15% 여유 포함
             ${unknown.length ? ` · ${unknown.length}개(${unknown.map(u => ciEsc(u.number) + '번').join(', ')})는 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
             ${tmItems.length ? `<br>「내일 시작 케이지 몫까지」 = 내일 시작하는 <span class="mono">${tmItems.map(t => ciEsc(t.number) + '번').join(', ')}</span>을 오늘 같이 만들 때 (그 케이지도 같은 양을 채운다고 보고)` : ''}
         </div>
