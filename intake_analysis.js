@@ -201,56 +201,83 @@ function iaRender() {
     // 직전 행의 doseMg만 보면 안 된다 — 물을 안 간 날(그대로 둠)은 doseMg가 0이지만
     // 통 안에는 그 전에 탄 약물이 그대로 남아 있다. 그래서 농도를 케이지별로
     // 끌고 다니며, 물을 새로 간 방문에서만 갱신한다.
-    // (이 버그로 '그대로 둠' 다음 구간의 투여량이 전부 0으로 잡혔었다)
+    // 같은 코호트(C14)에서 후속 배치(B7–B9)가 옛 케이지 번호를 재사용해도 농도가 이어지지 않도록
+    // C14+는 배치까지 붙여 구분한다 (2026-12-27 점검).
+    const iaRatById = Object.fromEntries(iaRats.map(r => [r.ratId, r]));
+    const iaBatchSize = Number((iaConfig && iaConfig.housing && iaConfig.housing.batchSize) || 12);
+    const iaBatchOfRow = r => {
+        if (!(Number(iaCohort) >= 14) || typeof getBatchNo !== 'function') return '';
+        const bs = [...new Set((r.ratIds || []).map(id => getBatchNo(iaRatById[id], iaBatchSize)).filter(Boolean))];
+        return bs.length ? 'B' + bs[0] : '';
+    };
     const concByCage = {};
     iaRows.forEach(r => {                  // iaRows는 시간순 정렬됨
         const c = String(r.cageId);
-        r.__conc = concByCage[c] || 0;     // 이 구간에 마신 물의 농도 (mg/mL)
+        const b = iaBatchOfRow(r);
+        const ck = b ? `${c}|${b}` : c;
+        r.__conc = concByCage[ck] || 0;    // 이 구간에 마신 물의 농도 (mg/mL)
         const kept = (r.noWater !== undefined && r.noWater !== null) ? !!r.noWater : !!r.noRefill;
         if (!kept && Number(r.waterGiven) > 0) {
             // waterGiven은 물 + 원액 총량 (fillWater가 있는 기록부터). 옛 기록은 물만이라 원액을 더한다.
             const totalVol = (typeof r.fillWater === 'number')
                 ? Number(r.waterGiven)
                 : Number(r.waterGiven) + (Number(r.doseCc) || 0);
-            concByCage[c] = (Number(r.doseMg) || 0) / totalVol;
+            concByCage[ck] = (Number(r.doseMg) || 0) / totalVol;
         }
     });
 
-    // 군별로 케이지 평균을 낸 뒤, 그 케이지 값들로 통계 (n = 케이지 수)
+    // 군별로 케이지 평균(일수 가중)을 낸 뒤, 그 케이지 값들로 통계 (n = 케이지 수)
+    // 평일 1일 구간과 주말 3일·연휴 4일 구간이 같은 무게가 되지 않도록 물·사료·BAPN·NaCl도 모두 일수 가중 (2026-12-27)
     const byGroup = {};
     usable.forEach(r => {
         const g = iaGroupOf(r);
         byGroup[g] = byGroup[g] || {};
         const c = String(r.cageId);
-        byGroup[g][c] = byGroup[g][c] || { water: [], food: [], met: [], metS: 0, metD: 0, bapn: [], nacl: [] };
-        byGroup[g][c].water.push(r.waterPerCapita);
-        if (typeof r.foodPerCapita === 'number') byGroup[g][c].food.push(r.foodPerCapita);
+        const b = iaBatchOfRow(r);
+        const ck = b ? `${c}|${b}` : c;
+        const cur = byGroup[g][ck] = byGroup[g][ck] || {
+            wS: 0, wD: 0, fS: 0, fD: 0, metS: 0, metD: 0, bapnS: 0, bapnD: 0, naclS: 0, naclD: 0
+        };
+        const wDays = (Number(r.animalDays) > 0 && Number(r.ratCount) > 0) ? r.animalDays / r.ratCount : 1;
+        const fsp = typeof feedFoodSpan === 'function' ? feedFoodSpan(r) : { animalDays: r.animalDays };
+        const fDays = (Number(fsp.animalDays) > 0 && Number(r.ratCount) > 0) ? fsp.animalDays / r.ratCount : wDays;
+
+        cur.wS += r.waterPerCapita * wDays; cur.wD += wDays;
+        if (typeof r.foodPerCapita === 'number') { cur.fS += r.foodPerCapita * fDays; cur.fD += fDays; }
 
         // 메트포민: 실제로 마신 물 × 구간 시작 시점의 물통 농도 ÷ 케이지 총 체중
         const md = iaMetDose(r);
-        // 주말 3일 구간과 평일 1일 구간이 같은 무게가 되면 누적선 · 노출 표와 다른 값이 나온다 → 일수 가중
-        if (md !== null) { const dd = r.animalDays / (r.ratCount || 1);
-            byGroup[g][c].met.push(md); if (dd > 0) { byGroup[g][c].metS += md * dd; byGroup[g][c].metD += dd; } }
+        if (md !== null && wDays > 0) { cur.metS += md * wDays; cur.metD += wDays; }
+
         // 사료 속 물질 — 그 구간에 실제로 들어가 있던 규칙만 (global.js doseRuleOnDate).
-        // C14는 BAPN이 free base → fumarate로 바뀌고 G3는 고염식이 전환일에 끝난다. 예전엔 기간을 안 봐서
-        // 시작 전 구간에도 고염식을 곱했고, 두 BAPN 규칙이 한 구간에 겹쳐 들어갔다 (2026-10-20 수정).
+        // C14 G3처럼 고염식이 중단된 뒤 구간은 건너뛰지 않고 0 mg/kg/일로 반영해 중단 효과가 정확히 드러나게 한다 (2026-12-27).
         const rowRats = iaRats.filter(x => (r.ratIds || []).includes(x.ratId));
         const mid = feedRowMidDate(r);
-        (iaConfig && iaConfig.dosing || []).filter(d => d.medium === 'food').forEach(d => {
-            if (!(d.groups || []).includes(g)) return;
+        const foodRules = (iaConfig && iaConfig.dosing || [])
+            .filter(d => d.medium === 'food' && (d.groups || []).includes(g) && Number(d.value) > 0);
+        foodRules.filter(d => /BAPN/i.test(d.substance || '')).forEach(d => {
             if (rowRats.length && mid && !doseRuleOnDate(d, rowRats, mid)) return;
             const v = iaFoodDose(r, foodRuleMgPerG(d));   // % → mg/g (염은 free base 환산)
-            if (v === null) return;
-            if (/BAPN/i.test(d.substance)) byGroup[g][c].bapn.push(v);
-            else if (/NaCl|염/i.test(d.substance)) byGroup[g][c].nacl.push(v);
+            if (v !== null) { cur.bapnS += v * fDays; cur.bapnD += fDays; }
         });
+        const naclRules = foodRules.filter(d => /NaCl|염/i.test(d.substance || ''));
+        if (naclRules.length && typeof r.foodPerCapita === 'number') {
+            const activeNacl = naclRules.find(d => !(rowRats.length && mid) || doseRuleOnDate(d, rowRats, mid));
+            if (activeNacl) {
+                const v = iaFoodDose(r, foodRuleMgPerG(activeNacl));
+                if (v !== null) { cur.naclS += v * fDays; cur.naclD += fDays; }
+            } else if (rowRats.length && mid && typeof doseRuleWindow === 'function') {
+                const ended = naclRules.some(d => { const e = doseRuleWindow(d, rowRats).end; return e && mid >= e; });
+                if (ended) cur.naclD += fDays;   // 고염식 중단 이후: 0 mg/kg/일
+            }
+        }
     });
 
     const groupKeys = Object.keys(byGroup).sort();
+    const keyMap = { water: ['wS', 'wD'], food: ['fS', 'fD'], met: ['metS', 'metD'], bapn: ['bapnS', 'bapnD'], nacl: ['naclS', 'naclD'] };
     const cageMean = (obj, key) => {
-        const vals = Object.values(obj).map(c => key === 'met' ? (c.metD > 0 ? c.metS / c.metD : null)
-            : c[key].length ? c[key].reduce((a, b) => a + b, 0) / c[key].length : null)
-            .filter(v => v !== null);
+        const [sk, dk] = keyMap[key];
+        const vals = Object.values(obj).map(c => c[dk] > 0 ? c[sk] / c[dk] : null).filter(v => v !== null);
         return iaStat(vals);
     };
 
@@ -311,7 +338,7 @@ function iaRender() {
             <tbody>${rowsHtml}</tbody>
         </table>
         </div>
-        <p class="ia-note">평균 ± 표준편차, n = 케이지 수(케이지별 평균을 낸 뒤 군 통계).
+        <p class="ia-note">평균 ± 표준편차, n = 케이지 수(모든 항목 일수 가중 케이지 평균 → 군 통계 · 고염식 중단 이후 NaCl은 0으로 반영).
             구간 ${iaRows.length}개 중 <span class="mono">${usable.length}</span>개 사용${excluded ? ` · <span class="mono">${excluded}</span>개 제외 (${iaExcludeReasons()})` : ''}.</p>
     </div>
 

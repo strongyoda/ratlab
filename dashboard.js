@@ -75,15 +75,35 @@ async function dbLoad() {
     const cages = [];   cageSnap.forEach(d => cages.push(Object.assign({ id: d.id }, d.data())));
     const housing = []; houseSnap.forEach(d => housing.push(d.data()));
     const allFeeds = [];    feedSnap.forEach(d => allFeeds.push(d.data()));
-    // 케이지 번호는 코호트가 바뀌면 다시 쓰인다(파일럿 13.5의 26~30번 → C14 Batch 5). 번호로만 묶으면
-    // 옛 코호트의 마지막 채움이 새 첫 구간의 기준이 되어 섭취량·조제가 틀린다 (2026-10-26).
-    // 지금 개체가 있는 케이지는 그 개체 코호트의 기록만 남긴다. 빈 케이지 기록은 그대로.
-    const cageCohort = {};
-    housing.forEach(h => { if (h.cageId != null && h.cohort != null) cageCohort[String(h.cageId)] = String(h.cohort); });
-    const doseFeeds = allFeeds.filter(f => { const c = cageCohort[String(f.cageId)]; return !c || String(f.cohort) === c; });
-    const feeds = doseFeeds.filter(f => String(f.dateStr) >= cutoff);
     const meas = [];    measSnap.forEach(d => meas.push(d.data()));
     const configs = {}; cfgSnap.forEach(d => { configs[d.id] = d.data(); });
+    // 케이지 번호는 코호트가 바뀌거나 같은 코호트 후속 배치(B7–B9)에서 다시 쓰인다.
+    // 번호로만 묶으면 옛 배치의 마지막 채움·부족분 장부가 새 배치로 흘러든다 (2026-10-26 · 2026-12-27).
+    // 지금 개체가 있는 케이지는 그 개체의 코호트(C14+는 배치까지)와 맞는 기록만 남긴다. 빈 케이지 기록은 그대로.
+    const ratById = Object.fromEntries(rats.map(r => [r.ratId, r]));
+    const cageCohort = {}, cageBatches = {};
+    housing.forEach(h => {
+        if (h.cageId == null || h.cohort == null) return;
+        const cid = String(h.cageId), c = String(h.cohort);
+        cageCohort[cid] = c;
+        if (Number(c) >= 14 && typeof getBatchNo === 'function') {
+            const bSize = Number((configs[c] && configs[c].housing && configs[c].housing.batchSize) || 12);
+            const b = getBatchNo(ratById[h.ratId], bSize);
+            if (b) (cageBatches[cid] = cageBatches[cid] || new Set()).add(b);
+        }
+    });
+    const doseFeeds = allFeeds.filter(f => {
+        const cid = String(f.cageId), c = cageCohort[cid];
+        if (c && String(f.cohort) !== c) return false;
+        const bs = cageBatches[cid];
+        if (bs && bs.size && Array.isArray(f.ratIds) && f.ratIds.length) {
+            const bSize = Number((configs[c] && configs[c].housing && configs[c].housing.batchSize) || 12);
+            const rowBs = f.ratIds.map(id => getBatchNo(ratById[id], bSize)).filter(Boolean);
+            if (rowBs.length && !rowBs.some(b => bs.has(b))) return false;
+        }
+        return true;
+    });
+    const feeds = doseFeeds.filter(f => String(f.dateStr) >= cutoff);
 
     // '진행 중' = 설정이 있고, 최근 2주 안에 급여 기록이 있는 코호트.
     // 끝난 코호트에 생존으로 남아 있는 개체까지 세면 경고가 옛 개체로 뒤덮인다.

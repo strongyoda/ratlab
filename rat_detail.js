@@ -397,11 +397,11 @@ function rdBloodClean(list) {
 }
 // 다른 화면(코호트 분석 표 · 논문 CSV)에서 한 줄로 보여줄 때
 function bloodTestsText(list) {
-    // 결과 대기(값 빈 줄)는 「대기」로. 시각 · 튜브가 있으면 괄호 안에 같이
+    // 결과 대기(값 빈 줄)는 「대기」로. 시각 · 튜브 · 메모(용혈 여부 등)가 있으면 괄호 안에 같이
     return (list || []).map(b => {
         const v = (b.value === '' || b.value === null || b.value === undefined) ? '대기' : `${b.value}${b.unit ? ' ' + b.unit : ''}`;
         const when = [b.date, b.time].filter(Boolean).join(' ');
-        const paren = [when, b.tube ? '튜브 ' + b.tube : ''].filter(Boolean).join(', ');
+        const paren = [when, b.tube ? '튜브 ' + b.tube : '', b.memo || ''].filter(Boolean).join(', ');
         return `${b.test} ${v}${paren ? ` (${paren})` : ''}`;
     }).join('; ');
 }

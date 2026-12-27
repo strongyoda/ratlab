@@ -124,7 +124,10 @@ function ibItems() {
     dbIntakeIssues().filter(x => x.kind === 'bad').forEach(x => {
         const cage = cages.find(c => String(c.number) === String(x.n));
         const occ = cage ? dbOccupants(cage.id) : [];
-        out.push({ group: '관찰', level: 'orange', head: `${x.n}번`, body: `${x.msg}${x.span ? ` <span style="opacity:0.75;">(${x.span})</span>` : ''}`,
+        const headTxt = [x.title, x.val].filter(Boolean).join(' ');
+        const detail = [headTxt || x.msg || '섭취 이상', x.rate].filter(Boolean).join(' · ');
+        out.push({ group: '관찰', level: 'orange', head: `${x.n}번`,
+            body: `${dbEsc(detail)}${x.span ? ` <span style="opacity:0.75;">(${dbEsc(x.span)})</span>` : ''}`,
             actions: cage && occ.length ? [cageBtn(String(occ[0].cohort), cage.id)] : [] });
     });
 

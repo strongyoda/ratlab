@@ -142,7 +142,7 @@ async function searchForEdit(ratId) {
         }
         const mrOpts = ['-','D00','D0','D2','W1','W2','W3','W4','W5','W6','W7','W8','W9','W10','W11','W12','Death'];
 
-        const standardCods = ['SAH', 'Infarction', 'Vasospasm', 'Sacrifice', 'Surgical Failure', 'Unknown'];
+        const standardCods = ['SAH', 'Infarction', 'Vasospasm', 'Sacrifice', 'Symptomatic Sacrifice', 'Abdominal Aorta Rupture', 'Thoracic Aorta Rupture', 'Surgical Failure', 'Protocol Deviation', 'Unknown'];
         const isOtherCod = currentCod && !standardCods.includes(currentCod) && currentCod !== '-' && currentCod !== '미기록';
 
         let html = `
@@ -1714,7 +1714,7 @@ window.openSimpleCod = async function(docId, currentCod, currentAre, currentDeat
     
     const otherInput = document.getElementById('modal-cod-other');
     const otherWrap = document.getElementById('modal-cod-other-wrap');
-    const standardCods = ['SAH', 'Infarction', 'Vasospasm', 'Sacrifice', 'Surgical Failure', 'Unknown', '-', ''];
+    const standardCods = ['SAH', 'Infarction', 'Vasospasm', 'Sacrifice', 'Symptomatic Sacrifice', 'Abdominal Aorta Rupture', 'Thoracic Aorta Rupture', 'Surgical Failure', 'Protocol Deviation', 'Unknown', '-', ''];
 
     // 주원인(Primary) 데이터 세팅
     if (currentCod && currentCod !== '미기록') {

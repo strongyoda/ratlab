@@ -382,15 +382,29 @@ async function ciLoadHistory() {
         (byCage[String(v.cageId)] = byCage[String(v.cageId)] || []).push(v);
     });
 
+    const ciRatById = Object.fromEntries(ciRats.map(r => [r.ratId, r]));
+    const ciBatchSize = Number((ciConfig && ciConfig.housing && ciConfig.housing.batchSize) || 12);
     ciCages.forEach(cage => {
         // 이 케이지 개체들이 체중을 잰 날을 모아둔다 (개체가 여럿이면 합집합)
         const days = new Set();
-        ciOccupants(cage.id).forEach(r => {
+        const occNow = ciOccupants(cage.id);
+        occNow.forEach(r => {
             (weighByRat[r.ratId] || new Set()).forEach(d => days.add(d));
         });
         ciWeighDates[cage.id] = days;
 
-        const all = byCage[String(cage.id)];
+        // 같은 코호트(C14+)에서 후속 배치(B7–B9)가 옛 케이지 번호를 재사용해도 앞 배치의 마지막 채움·부족분 장부가
+        // 이어지지 않게 현재 거주자 배치와 다른 급여 기록은 걸러낸다 (2026-12-27).
+        const occBatches = (Number(ciCohort) >= 14 && typeof getBatchNo === 'function')
+            ? new Set(occNow.map(r => getBatchNo(r, ciBatchSize)).filter(Boolean)) : null;
+        const rawAll = byCage[String(cage.id)];
+        const all = rawAll && occBatches && occBatches.size
+            ? rawAll.filter(r => {
+                if (!Array.isArray(r.ratIds) || !r.ratIds.length) return true;
+                const rbs = r.ratIds.map(id => getBatchNo(ciRatById[id], ciBatchSize)).filter(Boolean);
+                return !rbs.length || rbs.some(b => occBatches.has(b));
+            })
+            : rawAll;
         if (!all || !all.length) return;
         all.sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0));
         // 소급 입력: 작업일보다 뒤의 기록은 기준·조제 계산에서 뺀다. 넣으면 미래 기록이 '직전 방문'이 되어

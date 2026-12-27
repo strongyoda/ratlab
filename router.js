@@ -512,7 +512,7 @@ async function go(view, targetId = null, specificTabId = null) {
                         <button type="button" class="btn btn-blue pc-btn" style="width:auto;" onclick="exportPaperCsv('simple')">간단 파일 받기
                             <span style="display:block; font-weight:normal; font-size:0.75rem;">한 장 · 1행 = 1마리 · 코드명·수술·ARE·MRA·샘플·사망·ARE위치</span></button>
                         <button type="button" class="btn pc-btn" style="width:auto;" onclick="exportPaperCsv('full')">자세한 파일 받기
-                            <span style="display:block; font-weight:normal; font-size:0.75rem;">4개 · 개체표 · ARE 병변표 · 측정표(체중·혈압) · MR표</span></button>
+                            <span style="display:block; font-weight:normal; font-size:0.75rem;">개체·병변·측정·MR표 + (기록 있을 시) 혈액·급여·재실·군배정·데일리표</span></button>
                     </div>
                     <div id="pc-status" style="margin-top:10px; font-size:0.85rem;"></div>
                 </div>

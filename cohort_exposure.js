@@ -16,8 +16,21 @@ const ceData = {};   // uniqueSuffix -> CSV로 내보낼 개체 행
 function ceEsc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function ceGkey(r) { return r.group ? ('G' + String(r.group).replace(/^G/, '')) : 'G1'; }
+function ceGkey(r) { return r.group ? ('G' + String(r.group).replace(/^G/, '')) : (Number(r.cohort) >= 14 ? 'G0' : 'G1'); }
 function ceMs(dateStr) { return new Date(dateStr + 'T00:00:00').getTime(); }
+// 계획 희생(중도절단) · 증상성 응급 희생(사건) · 프로토콜 이탈(제외)을 구분한다 (2026-12-27).
+// C1403G2처럼 거대 동맥류 신경증상으로 조기 안락사한 개체가 건강한 계획 희생과 섞여 중도절단되는 것을 막는다.
+function ceOutcomeKind(r) {
+    const cod = String(r.cod || (typeof extractLegacyCod === 'function' ? extractLegacyCod(r.codFull) : '') || '').trim();
+    if (/protocol\s*deviation|프로토콜\s*이탈/i.test(cod)) return 'protocol';
+    if (/symptomatic|humane|증상성|응급\s*희생/i.test(cod)) return 'symptomatic_sac';
+    const sec = Array.isArray(r.codSec) ? r.codSec : [];
+    if (r.sampleDate && (cod === 'Sacrifice' || !cod)) {
+        if (sec.some(s => /SAH|Infarction|Vasospasm|Aorta/i.test(String(s)))) return 'symptomatic_sac';
+        return 'scheduled_sac';
+    }
+    return (r.status === '사망' || r.deathDate) ? 'death' : 'alive';
+}
 function ceAnchorDate(r, anchor) {
     return doseDateOf(anchor === 'ligation' ? r.surgeryDate : anchor === 'ovx' ? r.ovxDate
                     : anchor === 'arrival' ? r.arrivalDate : null);
@@ -53,10 +66,20 @@ async function coRenderExposure(boxId, rats, sfx) {
         ]);
         const cfgBy = {};
         cohorts.forEach((c, i) => { cfgBy[c] = cfgList[i] || {}; });
-        // 케이지 번호는 코호트마다 다시 쓰이므로 코호트까지 붙여 구분한다
+        // 케이지 번호는 코호트마다, 그리고 C14+는 후속 배치(B7–B9)에서도 다시 쓰일 수 있으므로
+        // 코호트 + 케이지 (+ C14+ 배치)까지 붙여 구분한다 (2026-12-27 점검)
+        const ratById = Object.fromEntries(rats.map(r => [r.ratId, r]));
+        const batchOfRow = (c, v) => {
+            if (!(Number(c) >= 14) || typeof getBatchNo !== 'function') return '';
+            const bSize = Number((cfgBy[c] && cfgBy[c].housing && cfgBy[c].housing.batchSize) || 12);
+            const bs = [...new Set((v.ratIds || []).map(id => getBatchNo(ratById[id], bSize)).filter(Boolean))];
+            return bs.length ? '|B' + bs[0] : '';
+        };
         const rowsByCage = {};
         snaps.forEach(sn => sn.forEach(d => { const v = d.data();
-            (rowsByCage[`${v.cohort}|${v.cageId}`] = rowsByCage[`${v.cohort}|${v.cageId}`] || []).push(v); }));
+            const c = String(v.cohort);
+            const ck = `${c}|${v.cageId}${batchOfRow(c, v)}`;
+            (rowsByCage[ck] = rowsByCage[ck] || []).push(v); }));
 
         const ratSet = new Set(rats.map(r => r.ratId));
         const ruleOf = (r, pred) => ((cfgBy[String(r.cohort)] || {}).dosing || [])
@@ -104,10 +127,19 @@ async function coRenderExposure(boxId, rats, sfx) {
             if (!(fs.kgDays > 0) || !(fs.animalDays > 0)) return null;
             return row.foodPerCapita * fs.animalDays * foodRuleMgPerG(pctRule) / fs.kgDays;   // 염은 free base 환산
         };
-        const cageFood = {};   // cageKey -> { bapn:[{pod,dose,days,end}], nacl:[...] }
+        const cageFood = {};   // cageKey -> { bapn:[{pod,dose,days,start,end,row,phase}], nacl:[...], swDate }
         Object.values(cages).forEach(cg => {
             const ref = cg.ref || cg.rats[0];
-            const out = { bapn: [], nacl: [] };
+            // 전환일(유도기 → 처치기): 끝이 정해진 사료 규칙(C14 BAPN free base · G3 고염식)의 종료일
+            const allFoodRules = ((cfgBy[cg.cohort] || {}).dosing || [])
+                .filter(d => d.medium === 'food' && (d.groups || []).includes(cg.group) && Number(d.value) > 0);
+            const swDates = allFoodRules.filter(d => d.endAnchor && d.endAnchor !== 'end')
+                .map(d => typeof doseRuleWindow === 'function' ? doseRuleWindow(d, cg.rats).end : null)
+                .filter(Boolean).sort();
+            const swDate = swDates[0] || null;
+            const phaseOf = mid => !swDate ? 'all' : (mid && mid < swDate ? 'pre' : 'post');
+
+            const out = { bapn: [], nacl: [], swDate };
             [['bapn', /BAPN/i], ['nacl', /NaCl|염/i]].forEach(([k, re]) => {
                 const rules = foodRules(ref, re);
                 if (!rules.length) return;
@@ -119,15 +151,21 @@ async function coRenderExposure(boxId, rats, sfx) {
                     const fsp = feedFoodSpan(row);   // 사료 구간 (MR일 기록은 물 구간보다 길다)
                     const days = fsp.animalDays / (row.ratCount || 1);
                     const start = end - (fsp.hours || days * 24) * 3600000;
-                    if (start < st) return;
+                    if (start < st || !(days > 0)) return;
                     // 기간이 나뉜 규칙은 그 구간 가운데 날에 들어가 있던 것 (global.js doseRuleOnDate)
                     const timed = rules.length > 1 || rules.some(d => d.endAnchor && d.endAnchor !== 'end');
                     const mid = feedRowMidDate(row);
                     const rule = !timed ? rules[0] : (mid ? rules.find(d => doseRuleOnDate(d, cg.rats, mid)) : null);
-                    if (!rule) return;
-                    const dose = foodDoseOf(row, rule);
-                    if (dose === null || !(days > 0)) return;
-                    out[k].push({ pod: podOf(cg, end), dose, days, start, end, row });
+                    if (rule) {
+                        const dose = foodDoseOf(row, rule);
+                        if (dose === null) return;
+                        out[k].push({ pod: podOf(cg, end), dose, days, start, end, row, phase: phaseOf(mid) });
+                    } else if (k === 'nacl' && mid && typeof doseRuleWindow === 'function'
+                            && typeof row.foodPerCapita === 'number' && !(row.flags || []).some(f => MET_DOSE_DROP.includes(f))) {
+                        // 고염식 중단(C14 G3) 이후 구간은 건너뛰지 않고 0 mg/kg/일로 기록해야 처치기 NaCl이 정확히 0으로 나온다
+                        const ended = rules.some(d => { const e = doseRuleWindow(d, cg.rats).end; return e && mid >= e; });
+                        if (ended) out[k].push({ pod: podOf(cg, end), dose: 0, days, start, end, row, phase: 'post' });
+                    }
                 });
             });
             cageFood[cg.key] = out;
@@ -161,7 +199,13 @@ async function coRenderExposure(boxId, rats, sfx) {
         };
         const bapnW = weekly(cg => (cageFood[cg.key] || {}).bapn || []);
         const bapnAll = overall(cg => (cageFood[cg.key] || {}).bapn || []);
+        const bapnPre = overall(cg => ((cageFood[cg.key] || {}).bapn || []).filter(p => p.phase === 'pre'));
+        const bapnPost = overall(cg => ((cageFood[cg.key] || {}).bapn || []).filter(p => p.phase === 'post'));
         const naclAll = overall(cg => (cageFood[cg.key] || {}).nacl || []);
+        const naclPre = overall(cg => ((cageFood[cg.key] || {}).nacl || []).filter(p => p.phase === 'pre'));
+        const naclPost = overall(cg => ((cageFood[cg.key] || {}).nacl || []).filter(p => p.phase === 'post'));
+        const phaseData = { bapnPre, bapnPost, naclPre, naclPost,
+            hasPhases: Object.values(bapnPost).some(a => a.length) || Object.values(naclPost).some(a => a.length) };
 
         // ── ② 메트포민 누적 : 케이지마다 투약 시작 이후 일수 가중 누적 평균을 주 끝마다 ──────
         const metCum = {};   // gk -> week -> [cage cumulative]
@@ -196,6 +240,7 @@ async function coRenderExposure(boxId, rats, sfx) {
             const surg = doseDateOf(r.surgeryDate);
             const myCages = Object.values(cages).filter(cg => cg.rats.some(x => x.ratId === r.ratId));
             // 이 개체가 들어 있던 구간만 (구간 기록의 ratIds), 투여 시작~사망 사이와 겹친 만큼
+            // v = 일수 가중 평균(mg/kg/일), d = 유효 일수, cum = 누적 총 노출(mg/kg)
             const avgOver = (pts, st) => {
                 let s = 0, d = 0;
                 pts.forEach(p => {
@@ -205,7 +250,7 @@ async function coRenderExposure(boxId, rats, sfx) {
                     const w = p.days * (b - a) / (p.end - p.start);
                     s += p.dose * w; d += w;
                 });
-                return d > 0 ? { v: s / d, d } : null;
+                return d > 0 ? { v: s / d, d, cum: s } : null;
             };
             const wr = waterRule(r);
             const wSt = ceStartMs(r, wr);
@@ -216,16 +261,27 @@ async function coRenderExposure(boxId, rats, sfx) {
             }
             const br = foodRule(r, /BAPN/i), nr = foodRule(r, /NaCl|염/i);
             const bSt = ceStartMs(r, br), nSt = ceStartMs(r, nr);
-            const bapn = bSt !== null ? avgOver(myCages.flatMap(cg => (cageFood[cg.key] || {}).bapn || []), bSt) : null;
-            const nacl = nSt !== null ? avgOver(myCages.flatMap(cg => (cageFood[cg.key] || {}).nacl || []), nSt) : null;
+            const myBapnPts = myCages.flatMap(cg => (cageFood[cg.key] || {}).bapn || []);
+            const myNaclPts = myCages.flatMap(cg => (cageFood[cg.key] || {}).nacl || []);
+            const bapn = bSt !== null ? avgOver(myBapnPts, bSt) : null;
+            const bapnP = bSt !== null ? avgOver(myBapnPts.filter(p => p.phase === 'pre'), bSt) : null;
+            const bapnT = bSt !== null ? avgOver(myBapnPts.filter(p => p.phase === 'post'), bSt) : null;
+            const nacl = nSt !== null ? avgOver(myNaclPts, nSt) : null;
+            const naclP = nSt !== null ? avgOver(myNaclPts.filter(p => p.phase === 'pre'), nSt) : null;
+            const naclT = nSt !== null ? avgOver(myNaclPts.filter(p => p.phase === 'post'), nSt) : null;
+            const bSize = Number((cfgBy[String(r.cohort)] && cfgBy[String(r.cohort)].housing && cfgBy[String(r.cohort)].housing.batchSize) || 12);
+            const bNo = typeof getBatchNo === 'function' ? getBatchNo(r, bSize) : null;
             const podEnd = surg ? Math.round(((deathD ? ceMs(deathD) : nowMs) - ceMs(surg)) / 86400000) : null;
             return {
-                ratId: r.ratId, cohort: r.cohort, group: ceGkey(r), gk: `${r.cohort}||${ceGkey(r)}`,
-                cage: myCages.map(cg => cg.key.split('|')[1]).join(','),
+                ratId: r.ratId, cohort: r.cohort, batch: bNo ? 'B' + bNo : '', group: ceGkey(r), gk: `${r.cohort}||${ceGkey(r)}`,
+                cage: [...new Set(myCages.map(cg => cg.key.split('|')[1]))].join(','),
                 status: dead ? (r.sampleDate ? '희생' : '사망') : '생존',
-                metDays, met: met ? met.v : null, metPct: (met && wr) ? met.v / Number(wr.value) * 100 : null,
+                metDays, met: met ? met.v : null, metCum: met ? met.cum : null,
+                metPct: (met && wr) ? met.v / Number(wr.value) * 100 : null,
                 target: wr ? Number(wr.value) : null,
-                bapn: bapn ? bapn.v : null, nacl: nacl ? nacl.v : null,
+                bapn: bapn ? bapn.v : null, bapnPre: bapnP ? bapnP.v : null, bapnPost: bapnT ? bapnT.v : null,
+                bapnCum: bapn ? bapn.cum : null,
+                nacl: nacl ? nacl.v : null, naclPre: naclP ? naclP.v : null, naclPost: naclT ? naclT.v : null,
                 are: r.are || '', cod: dead ? (r.cod || '') : '', podEnd, alive: !dead
             };
         });
@@ -234,7 +290,7 @@ async function coRenderExposure(boxId, rats, sfx) {
         // ── ⓪ 물 · 사료 섭취 추이 (결찰 기준 일, 처치 시점 세로선) ──────────────
         const daily = ceDailyIntake(rats, cages, cfgBy, gkOfCage);
 
-        box.innerHTML = ceDailyHtml(sfx, daily) + ceHtml(sfx, groupsPresent, gInfo, bapnAll, naclAll, metAll, ratRows);
+        box.innerHTML = ceDailyHtml(sfx, daily) + ceHtml(sfx, groupsPresent, gInfo, bapnAll, naclAll, metAll, ratRows, phaseData);
         ceDrawDaily(`ceWater${sfx}`, groupsPresent.filter(gk => daily.water[gk]), gInfo, daily.water, daily.events, '물 mL / 마리 · 일', '물 섭취 — 마리당 하루 (mL)');
         ceDrawDaily(`ceFood${sfx}`, groupsPresent.filter(gk => daily.food[gk]), gInfo, daily.food, daily.events, '사료 g / 마리 · 일', '사료 섭취 — 마리당 하루 (g)');
         // 비교 화면이면 이 칸이 늦게 채워지므로 좌우 줄을 다시 맞춘다 (chart.js compAlign)
@@ -250,24 +306,46 @@ async function coRenderExposure(boxId, rats, sfx) {
     }
 }
 
-function ceHtml(sfx, groups, gInfo, bapnAll, naclAll, metAll, ratRows) {
+function ceHtml(sfx, groups, gInfo, bapnAll, naclAll, metAll, ratRows, phaseData) {
     const h4 = t => `<h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">${t}</h4>`;
     const fmt = (s, d = 0) => s ? `${s.mean.toFixed(d)} ± ${s.sd.toFixed(d)}` : '-';
+    const pd = phaseData || {};
+    const hasPhases = !!pd.hasPhases;
     // 사료 기록이 없는 군(BAPN을 안 먹는 연습군 등)은 교란 표에서 뺀다.
-    // 비교 기준 = 기록이 있는 군 중 메트포민이 없는 군, 없으면 기록이 있는 첫 군
+    // 비교 기준 = 배정된(G0 아닌) 비투약 대조군 우선 — C14에서 미배정 G0(수술실패)가 기준군으로 잡히지 않게 (2026-12-27)
     const foodGroups = groups.filter(gk => (bapnAll[gk] || []).length || (naclAll[gk] || []).length);
-    const refG = foodGroups.find(gk => !metAll[gk]) || foodGroups[0];
-    const refB = ceStat(bapnAll[refG] || []);
+    const assignedFood = foodGroups.filter(gk => !gk.endsWith('||G0'));
+    const refG = assignedFood.find(gk => !metAll[gk]) || assignedFood[0] || foodGroups.find(gk => !metAll[gk]) || foodGroups[0];
+    // 전환이 있는 코호트(C14)는 생존기간 편향을 피하기 위해 처치기(전환 후) BAPN으로 교란 비교
+    const refB = ceStat((hasPhases ? (pd.bapnPost || {})[refG] : bapnAll[refG]) || []);
     const swatch = gk => `<span style="display:inline-block; width:10px; height:10px; border-radius:2px; background:${gInfo[gk].color}; margin-right:6px;"></span>`;
 
     const foodRows = foodGroups.map(gk => {
+        const isG0 = gk.endsWith('||G0') && assignedFood.length > 0;
+        if (hasPhases) {
+            const bPre = ceStat((pd.bapnPre || {})[gk] || []), bPost = ceStat((pd.bapnPost || {})[gk] || []);
+            const nPre = ceStat((pd.naclPre || {})[gk] || []), nPost = ceStat((pd.naclPost || {})[gk] || []);
+            const diff = (!isG0 && bPost && refB && gk !== refG) ? (bPost.mean / refB.mean - 1) * 100 : null;
+            const nCages = (bPost && bPost.n) || (bPre && bPre.n) || (nPre && nPre.n) || 0;
+            const diffCell = isG0 ? '<span style="color:var(--ink-soft);">미배정</span>'
+                : (assignedFood.length < 2 ? '-' : gk === refG ? '기준' : (diff === null ? '-' : `${diff > 0 ? '+' : ''}${diff.toFixed(0)}%`));
+            return `<tr style="border-bottom:1px solid var(--rule); ${isG0 ? 'color:var(--ink-soft);' : ''}">
+                <td style="padding:7px;">${swatch(gk)}${ceEsc(gInfo[gk].label)}</td>
+                <td class="mono" style="padding:7px; text-align:center;">${fmt(bPre, 1)}</td>
+                <td class="mono" style="padding:7px; text-align:center;">${fmt(bPost, 1)}</td>
+                <td class="mono" style="padding:7px; text-align:center; ${diff !== null && Math.abs(diff) >= 10 ? 'color:var(--stamp); font-weight:bold;' : ''}">${diffCell}</td>
+                <td class="mono" style="padding:7px; text-align:center;">${fmt(nPre, 0)}</td>
+                <td class="mono" style="padding:7px; text-align:center;">${fmt(nPost, 0)}</td>
+                <td class="mono" style="padding:7px; text-align:center;">${nCages}</td>
+            </tr>`;
+        }
         const b = ceStat(bapnAll[gk] || []), n = ceStat(naclAll[gk] || []);
-        const diff = (b && refB && gk !== refG) ? (b.mean / refB.mean - 1) * 100 : null;
-        return `<tr style="border-bottom:1px solid var(--rule);">
+        const diff = (!isG0 && b && refB && gk !== refG) ? (b.mean / refB.mean - 1) * 100 : null;
+        return `<tr style="border-bottom:1px solid var(--rule); ${isG0 ? 'color:var(--ink-soft);' : ''}">
             <td style="padding:7px;">${swatch(gk)}${ceEsc(gInfo[gk].label)}</td>
             <td class="mono" style="padding:7px; text-align:center;">${fmt(b, 1)}</td>
             <td class="mono" style="padding:7px; text-align:center;">${fmt(n, 0)}</td>
-            <td class="mono" style="padding:7px; text-align:center; ${diff !== null && Math.abs(diff) >= 10 ? 'color:var(--stamp); font-weight:bold;' : ''}">${foodGroups.length < 2 ? '-' : gk === refG ? '기준' : (diff === null ? '-' : `${diff > 0 ? '+' : ''}${diff.toFixed(0)}%`)}</td>
+            <td class="mono" style="padding:7px; text-align:center; ${diff !== null && Math.abs(diff) >= 10 ? 'color:var(--stamp); font-weight:bold;' : ''}">${isG0 ? '미배정' : (foodGroups.length < 2 ? '-' : gk === refG ? '기준' : (diff === null ? '-' : `${diff > 0 ? '+' : ''}${diff.toFixed(0)}%`))}</td>
             <td class="mono" style="padding:7px; text-align:center;">${b ? b.n : 0}</td>
         </tr>`;
     }).join('');
@@ -309,14 +387,16 @@ function ceHtml(sfx, groups, gInfo, bapnAll, naclAll, metAll, ratRows) {
             군 사이 차이가 작아야 결론이 방어됩니다. <b>기준</b>은 메트포민이 없는 군입니다.
         </div>
         <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:0.86rem;">
-            <thead><tr><th style="padding:7px; text-align:left;">군</th>${th('BAPN<br><span style="font-weight:normal;">mg/kg/일 (free base)</span>')}${th('NaCl<br><span style="font-weight:normal;">mg/kg/일</span>')}${th('BAPN 기준 대비')}${th('케이지')}</tr></thead>
-            <tbody>${foodRows || '<tr><td colspan="5" style="padding:8px; color:var(--ink-soft);">사료 속 약물 기록이 있는 군이 없습니다.</td></tr>'}</tbody>
+            <thead><tr><th style="padding:7px; text-align:left;">군</th>${hasPhases
+                ? `${th('BAPN 유도기<br><span style="font-weight:normal;">전환 전 mg/kg/일</span>')}${th('BAPN 처치기<br><span style="font-weight:normal;">전환 후 mg/kg/일</span>')}${th('처치기 BAPN<br><span style="font-weight:normal;">기준 대비</span>')}${th('NaCl 유도기<br><span style="font-weight:normal;">전환 전</span>')}${th('NaCl 처치기<br><span style="font-weight:normal;">전환 후</span>')}${th('케이지')}`
+                : `${th('BAPN<br><span style="font-weight:normal;">mg/kg/일 (free base)</span>')}${th('NaCl<br><span style="font-weight:normal;">mg/kg/일</span>')}${th('BAPN 기준 대비')}${th('케이지')}`
+            }</tr></thead>
+            <tbody>${foodRows || `<tr><td colspan="${hasPhases ? 7 : 5}" style="padding:8px; color:var(--ink-soft);">사료 속 약물 기록이 있는 군이 없습니다.</td></tr>`}</tbody>
         </table></div>
         <div style="height:230px; margin-top:14px;"><canvas id="ceBapn${sfx}"></canvas></div>
         <div style="font-size:0.76rem; color:var(--ink-soft); margin-top:6px;">
             결찰 후 주(POD 7일) 단위 · 선은 케이지 평균, 옅은 띠는 ± 표준오차 · n = 케이지 수.
-            BAPN은 free base 환산값입니다(fumarate는 × 0.547). 고염식을 유지하는 군끼리는 NaCl이 같은 사료에 들어 있어 BAPN과 비율이 같고,
-            고염식을 끊는 군(C14 G3)은 전환일부터 NaCl이 빠지는 것이 처치입니다. 교란 점검은 BAPN 열로 합니다. 10% 넘게 벌어지면 빨갛게 표시합니다.
+            BAPN은 free base 환산값입니다(fumarate는 × 0.547). ${hasPhases ? '유도기(전환 전)와 처치기(전환 후)를 분리해 생존기간 차이에 따른 평균 왜곡을 없앴고, 고염식 중단(C14 G3) 이후 NaCl은 0으로 반영합니다. ' : ''}교란 점검은 처치기 BAPN 열(배정 대조군 기준)로 하며 10% 넘게 벌어지면 빨갛게 표시합니다.
         </div>
     </div>
 
@@ -483,12 +563,13 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
             db.collection('cageFeeding').where('cohort', '==', String(cohort)).get(),
             chFetchMeasByRatIds(rats.map(r => r.ratId))]);
         const byId = {}; rats.forEach(r => { byId[r.ratId] = r; });
-        // 케이지 = 급여 기록의 케이지 번호. 한 케이지는 한 배치라(합사는 같은 배치끼리) 첫 개체의 배치로 정한다
+        // 케이지 = 급여 기록의 케이지 번호 + 배치 (후속 배치가 옛 번호를 재사용해도 섞이지 않게)
         const cages = {};
         fs.forEach(d => {
             const v = d.data(); const mem = (v.ratIds || []).map(id => byId[id]).filter(Boolean);
             if (!mem.length) return;
-            const k = String(v.cageId);
+            const b = bOf(mem[0]);
+            const k = b ? `${v.cageId}|B${b}` : String(v.cageId);
             (cages[k] = cages[k] || { rats: [], rows: [] }).rows.push(v);
             mem.forEach(r => { if (!cages[k].rats.includes(r)) cages[k].rats.push(r); });
         });
@@ -517,7 +598,7 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
         const mean = a => a.length ? a.reduce((p, c) => p + c, 0) / a.length : null;
         const near = (m, gk, lo, hi) => Object.entries(m[gk] || {}).filter(([x]) => Number(x) >= lo && Number(x) <= hi).flatMap(([, v]) => v);
         const today = getTodayStr();
-        const isSac = r => !!r.sampleDate && (r.cod === 'Sacrifice' || !r.cod);
+        const isSac = r => { const k = ceOutcomeKind(r); return k === 'scheduled_sac' || k === 'protocol'; };
         const f = (v, d = 0) => (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
         const rows = picked.map(b => {
             const rs = rats.filter(r => bOf(r) === b), gk = 'B' + b;
@@ -568,10 +649,10 @@ async function ceBatchOverlay(container, cohort, rats, bOf, picked, colors, cfg)
         ceDrawDaily('batOvWater', gks.filter(g => daily.water[g]), gInfo, daily.water, daily.events, '물 mL / 마리 · 일', '물 섭취 — 마리당 하루 (mL)');
         ceDrawDaily('batOvFood', gks.filter(g => daily.food[g]), gInfo, daily.food, daily.events, '사료 g / 마리 · 일', '사료 섭취 — 마리당 하루 (g)');
         ceDrawDaily('batOvSbp', gks.filter(g => sbp[g]), gInfo, sbp, daily.events, 'SBP mmHg', '혈압 — 수축기 SBP (mmHg)', { unit: '마리', zero: false });
-        // 생존 곡선 (Kaplan–Meier, 결찰일부터)
+        // 생존 곡선 (Kaplan–Meier, 결찰일부터 · 계획 희생과 생존 중은 중도절단 · 증상성 응급 희생은 사건 · 프로토콜 이탈은 제외)
         const surv = gks.map(gk => {
             const b = Number(gk.slice(1));
-            const pts = rats.filter(r => bOf(r) === b && doseDateOf(r.surgeryDate)).map(r => {
+            const pts = rats.filter(r => bOf(r) === b && doseDateOf(r.surgeryDate) && ceOutcomeKind(r) !== 'protocol').map(r => {
                 const s = doseDateOf(r.surgeryDate), d = doseDateOf(r.deathDate);
                 return { t: dd(s, d || today), event: !!d && !isSac(r) };
             }).sort((a, b2) => a.t - b2.t);
@@ -612,7 +693,7 @@ async function ceUnitOverlay(container, units, measByRat, title, note) {
     try {
         const dd = (a, b) => Math.round((ceMs(b) - ceMs(a)) / 864e5);
         const today = getTodayStr();
-        const isSac = r => !!r.sampleDate && (r.cod === 'Sacrifice' || !r.cod);
+        const isSac = r => { const k = ceOutcomeKind(r); return k === 'scheduled_sac' || k === 'protocol'; };
         const codOf = r => r.cod || (typeof extractLegacyCod === 'function' ? extractLegacyCod(r.codFull) : '') || '';
         const med = a => { if (!a.length) return null; const t = a.slice().sort((x, y) => x - y); return t[Math.floor((t.length - 1) / 2)]; };
         const mean = a => a.length ? a.reduce((p, c) => p + c, 0) / a.length : null;
@@ -678,9 +759,9 @@ async function ceUnitOverlay(container, units, measByRat, title, note) {
         const keys = units.map(u => u.key);
         ceDrawDaily(`ceOvWt${sfx}`, keys.filter(k => wt[k]), gInfo, wt, events, '체중 (g)', '체중', { unit: '마리', zero: false });
         ceDrawDaily(`ceOvSbp${sfx}`, keys.filter(k => sbp[k]), gInfo, sbp, events, 'SBP (mmHg)', '혈압 — 수축기', { unit: '마리', zero: false });
-        // 생존 곡선 (Kaplan–Meier, 결찰일부터 · 계획 희생과 생존 중은 중도절단)
+        // 생존 곡선 (Kaplan–Meier, 결찰일부터 · 계획 희생과 생존 중은 중도절단 · 증상성 응급 희생은 사건 · 프로토콜 이탈은 제외)
         const surv = units.map(u => {
-            const pts = u.rats.filter(r => doseDateOf(r.surgeryDate)).map(r => {
+            const pts = u.rats.filter(r => doseDateOf(r.surgeryDate) && ceOutcomeKind(r) !== 'protocol').map(r => {
                 const s = doseDateOf(r.surgeryDate), d = doseDateOf(r.deathDate);
                 return { t: dd(s, d || today), event: !!d && !isSac(r) };
             }).sort((a, b) => a.t - b.t);
@@ -863,12 +944,18 @@ function ceDrawWeekly(canvasId, groups, gInfo, byG, target, yTitle, title) {
 
 function ceCsvText(sfx) {
     const rows = ceData[sfx] || [];
-    const head = ['ratId', 'cohort', 'group', 'cage', 'status', 'metformin_days', 'metformin_mean_mgkgday',
-                  'metformin_pct_of_target', 'target_mgkgday', 'bapn_mean_mgkgday', 'nacl_mean_mgkgday', 'ARE', 'COD', 'POD_end', 'alive'];
+    const head = ['ratId', 'cohort', 'batch', 'group', 'cage', 'status', 'metformin_days', 'metformin_mean_mgkgday',
+                  'metformin_cum_mgkg', 'metformin_pct_of_target', 'target_mgkgday',
+                  'bapn_mean_mgkgday', 'bapn_pre_mgkgday', 'bapn_post_mgkgday', 'bapn_cum_mgkg',
+                  'nacl_mean_mgkgday', 'nacl_pre_mgkgday', 'nacl_post_mgkgday',
+                  'ARE', 'COD', 'POD_end', 'alive'];
     const q = v => { const s = (v === null || v === undefined) ? '' : String(typeof v === 'number' ? +v.toFixed(2) : v);
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = [head.join(',')].concat(rows.map(r => [r.ratId, r.cohort, r.group, r.cage, r.status, r.metDays, r.met,
-        r.metPct, r.target, r.bapn, r.nacl, r.are, r.cod, r.podEnd, r.alive ? 1 : 0].map(q).join(',')));
+    const lines = [head.join(',')].concat(rows.map(r => [r.ratId, r.cohort, r.batch || '', r.group, r.cage, r.status,
+        r.metDays, r.met, r.metCum, r.metPct, r.target,
+        r.bapn, r.bapnPre, r.bapnPost, r.bapnCum,
+        r.nacl, r.naclPre, r.naclPost,
+        r.are, r.cod, r.podEnd, r.alive ? 1 : 0].map(q).join(',')));
     return lines.join(String.fromCharCode(13, 10));   // CRLF — 엑셀 기본 줄바꿈
 }
 
