@@ -65,6 +65,36 @@ function renderTabs() {
         `;
         tc.appendChild(tabEl);
     });
+    markActiveMenu();
+}
+
+// 지금 보고 있는 화면을 메뉴에 표시한다
+function markActiveMenu() {
+    const cur = (appTabs.find(t => t.id === activeTabId) || {}).view;
+    document.querySelectorAll('#sidebar .nav-item[data-view]').forEach(el => {
+        const on = el.dataset.view === cur;
+        el.classList.toggle('active', on);
+        if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+    });
+    applyRareMenu();
+}
+
+// 가끔 쓰는 메뉴 접기 — 펼침 상태는 이 기기에 기억하고, 접힌 메뉴를 보고 있을 때는 펼쳐 둔다
+function applyRareMenu() {
+    const nav = document.getElementById('sidebar');
+    if (!nav) return;
+    let open = false;
+    try { open = localStorage.getItem('rlm-nav-rare') === '1'; } catch (e) {}
+    if (nav.querySelector('.nav-rare.active')) open = true;
+    nav.classList.toggle('show-rare', open);
+    const btn = document.getElementById('nav-more-btn');
+    if (btn) btn.setAttribute('aria-expanded', String(open));
+}
+function toggleRareMenu() {
+    const open = !document.getElementById('sidebar').classList.contains('show-rare');
+    try { localStorage.setItem('rlm-nav-rare', open ? '1' : '0'); } catch (e) {}
+    document.getElementById('sidebar').classList.toggle('show-rare', open);
+    document.getElementById('nav-more-btn').setAttribute('aria-expanded', String(open));
 }
 
 function switchTab(tId) {
@@ -109,7 +139,7 @@ function closeTab(tId, event) {
 const LIVE_VIEWS = { home: 'renderDashboardView', inbox: 'renderInboxView' };
 
 function getTitleForView(view) {
-    const map = { 'events':'사건 기록', 'inbox':'미처리', 'home':'대시보드', 'dash':'랫드 명부', 'detail':'랫드 상세', 'cohort':'코호트 분석', 'compare':'코호트 비교', 'trend':'조건분석', 'daily':'데일리', 'add':'신규등록', 'rec':'혈압/체중', 'bp':'BP계산기', 'admin':'데이터관리', 'cohortcfg':'코호트 설정', 'cages':'케이지 현황', 'cageinput':'케이지별 입력', 'intake':'섭취량·투여량', 'batch':'일괄 입력' };
+    const map = { 'events':'사건 기록', 'inbox':'미처리', 'home':'대시보드', 'dash':'랫드 명부', 'detail':'랫드 상세', 'cohort':'코호트 분석', 'compare':'코호트 비교', 'trend':'조건 분석', 'daily':'상태 · 체중', 'add':'신규 등록', 'rec':'혈압/체중', 'bp':'BP 계산 · 입력', 'admin':'데이터 관리', 'cohortcfg':'코호트 설정', 'cages':'케이지 현황', 'cageinput':'케이지별 입력', 'intake':'섭취량 · 투여량', 'batch':'일괄 입력' };
     return map[view] || '새 탭';
 }
 // ==========================================
@@ -330,7 +360,7 @@ async function go(view, targetId = null, specificTabId = null) {
             </div>
 
             <div class="trend-opt-box" style="padding-bottom:10px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:15px; margin-bottom:15px;">
+                <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:15px; margin-bottom:15px;">
                     <div style="font-weight:bold; color:var(--ink); font-size:1.05rem;">2. 분류 기준 설정</div>
 
                     <div style="display:flex; gap:20px; background:var(--paper); border:1px solid var(--rule); padding:8px 15px; border-radius:2px;">
@@ -374,7 +404,7 @@ async function go(view, targetId = null, specificTabId = null) {
         if(pw !== '1234') { alert("비밀번호 오류"); return; }
         main.innerHTML = `
         <div class="card">
-            <h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">데이터 관리</h3>
+            <h3 style="margin:0 0 14px 0; border-bottom:1px solid var(--ink); padding-bottom:6px;">데이터 관리</h3>
 
             <div style="text-align:right; margin-bottom:10px;">
                 <button id="btn-backup" class="btn btn-small" style="width:auto; background:var(--ink); color:var(--paper);" onclick="backupAllData()">전체 데이터 백업(JSON)</button>
@@ -466,7 +496,7 @@ async function go(view, targetId = null, specificTabId = null) {
                 </div>
                 <div id="ai-extract-status" style="margin-top:15px; font-weight:bold; color:var(--navy); text-align:center;"></div>
 
-                <div style="margin-top:28px; border-top:3px double var(--ink); padding-top:16px;">
+                <div style="margin-top:28px; border-top:1px solid var(--ink); padding-top:16px;">
                     <b style="font-size:1rem;">논문용 CSV</b>
                     <div style="font-size:0.85rem; color:var(--ink-soft); margin:6px 0 12px; line-height:1.6;">
                         엑셀·통계 프로그램에 바로 넣는 표입니다. 모든 표에 cohort · group · ratId가 있어 서로 붙일 수 있습니다.<br>
@@ -601,30 +631,14 @@ async function go(view, targetId = null, specificTabId = null) {
     if(view === 'dash') { main.innerHTML = `<div id="dash-container">로딩 중...</div>`; loadDashboard(targetId); }
     else if(view === 'detail') {
         main.innerHTML = `
-        <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-                <h3 style="margin:0;">랫드 상세</h3>
-                <button type="button" class="btn-small db-tap" onclick="backToRatList()"
-                        style="width:auto; padding:6px 12px; background:var(--paper); color:var(--ink); outline:1px solid var(--rule); border:none; border-radius:2px; cursor:pointer; font-weight:bold;">
-                    <i class="material-icons" aria-hidden="true" style="font-size:1rem; vertical-align:text-bottom;">arrow_back</i> 랫드 명부</button>
-            </div>
-            <div style="display:flex; gap:10px;">
-                <div style="flex:1;">
-                    <label style="font-size:0.85rem; font-weight:bold; color:var(--navy);">코호트 선택</label>
-                    <select id="dt-cohort-sel" onchange="updateRatList()" style="width:100%; padding:10px;">
-                        <option value="">로딩 중...</option>
-                    </select>
-                </div>
-                <div style="flex:1;">
-                    <label style="font-size:0.85rem; font-weight:bold; color:var(--navy);">번호(ID) 선택</label>
-                    <div style="display:flex; gap:6px;">
-                        <select id="dt-rat-sel" onchange="loadDetailData()" style="flex:1; min-width:0; padding:10px;">
-                            <option value="">-</option>
-                        </select>
-                        <button type="button" class="btn-small" onclick="stepDetailRat(-1)" title="윗번호" aria-label="윗번호로" style="padding:0 12px; border:1px solid var(--ink); background:var(--sheet); color:var(--ink); border-radius:2px; cursor:pointer; font-weight:bold;">▲</button>
-                        <button type="button" class="btn-small" onclick="stepDetailRat(1)" title="아랫번호" aria-label="아랫번호로" style="padding:0 12px; border:1px solid var(--ink); background:var(--sheet); color:var(--ink); border-radius:2px; cursor:pointer; font-weight:bold;">▼</button>
-                    </div>
-                </div>
+        <div class="card rd-picker">
+            <button type="button" class="btn-small db-tap" onclick="backToRatList()">
+                <i class="material-icons" aria-hidden="true" style="font-size:1rem; vertical-align:text-bottom;">arrow_back</i> 명부</button>
+            <select id="dt-cohort-sel" aria-label="코호트" onchange="updateRatList()" class="rd-pick-c"><option value="">로딩 중...</option></select>
+            <div class="rd-pick-id">
+                <select id="dt-rat-sel" aria-label="개체 번호" onchange="loadDetailData()"><option value="">-</option></select>
+                <button type="button" class="btn-small" onclick="stepDetailRat(-1)" title="윗번호" aria-label="윗번호로">▲</button>
+                <button type="button" class="btn-small" onclick="stepDetailRat(1)" title="아랫번호" aria-label="아랫번호로">▼</button>
             </div>
         </div>
         <div id="detail-view"></div>`; 
@@ -634,7 +648,7 @@ else if(view === 'daily') {
         currentScores = { act: 0, fur: 0, eye: 0 };
         main.innerHTML = `
             <div class="card" style="padding: 15px;">
-                <h3 style="margin:0 0 20px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">상태 & 체중 통합 기록</h3>
+                <div class="pg-head"><h3>상태 · 체중</h3><span class="pg-note">한 마리씩 따로 적을 때 씁니다. 매일 라운드는 케이지별 입력에서</span></div>
 
                 <div style="background:var(--paper); padding:15px; border-radius:2px; margin-bottom:15px; display:inline-flex; gap:12px; flex-wrap:wrap; border:1px solid var(--rule); align-items:center;">
                     <div style="display:flex; gap:6px; align-items:center;">
@@ -651,7 +665,7 @@ else if(view === 'daily') {
 
                 <div class="combined-record-container" style="display:flex; gap:15px;">
                     <div style="flex:1; padding:15px; border:1px solid var(--rule); border-radius:2px; background:var(--sheet);">
-                        <h4 style="margin-top:0; border-bottom:2px solid var(--ink); padding-bottom:5px;"><i class="material-icons" aria-hidden="true" style="font-size:18px; vertical-align:middle;">assignment</i> 상태 (Daily)</h4>
+                        <h4 style="margin-top:0; border-bottom:1px solid var(--ink); padding-bottom:5px;">상태</h4>
                         ${['act','fur','eye'].map(k => `
                         <div class="input-group">
                             <label style="font-size:0.8rem;">${k.toUpperCase()}</label>
@@ -662,8 +676,8 @@ else if(view === 'daily') {
                         <div style="margin-top:10px;"><input type="checkbox" id="is-dead" style="width:auto;"> <label style="display:inline; color:var(--red);">사망 시 체크</label></div>
                     </div>
 
-                    <div style="flex:1; padding:15px; border:1px solid var(--ink-blue); border-radius:2px; background:var(--stock-blue-soft);">
-                        <h4 style="margin-top:0; color:var(--ink); border-bottom:2px solid var(--ink); padding-bottom:5px;"><i class="material-icons" aria-hidden="true" style="font-size:18px; vertical-align:middle;">monitor_weight</i> 체중 (Weight)</h4>
+                    <div style="flex:1; padding:15px; border:1px solid var(--rule); border-radius:2px;">
+                        <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:5px;">체중</h4>
                         <div class="input-group">
                             <label>시점 선택</label>
                             <select id="dc-tp" class="mono" style="width:100%; padding:10px; border-radius:2px; border:1px solid #C9C5B8;">
@@ -686,7 +700,17 @@ else if(view === 'daily') {
         document.getElementById('dc-date').value = getTodayStr();
     }
     else if(view === 'add') { 
-        main.innerHTML = `<div class="card"><h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">대량 등록</h3><div style="display:flex; gap:10px; margin-bottom:10px;"><div class="input-group" style="flex:1;"><label>코호트</label><input type="number" id="add-c"></div><div class="input-group" style="flex:1;"><label>그룹</label><select id="add-g" style="width:100%; padding:8px; border-radius:2px; border:1px solid #C9C5B8;"><option value="0">G0</option><option value="1">G1</option><option value="2">G2</option><option value="3">G3</option><option value="4">G4</option><option value="5">G5</option></select></div></div><div style="display:flex; gap:10px;"><input type="number" id="add-s" placeholder="시작번호"><input type="number" id="add-e" placeholder="끝번호"></div><div style="display:flex; gap:10px; margin-top:10px;"><div class="input-group" style="flex:1;"><label>반입일</label><input type="date" id="add-d"></div><div class="input-group" style="flex:1;"><label>반입주령</label><select id="add-age" style="width:100%; padding:8px; border-radius:2px; border:1px solid #C9C5B8;"><option value="">선택</option>${[5,6,7,8,9,10].map(v => `<option value="${v}">${v}주령</option>`).join('')}</select></div></div><button class="btn btn-green" onclick="saveBulk()">등록</button></div>`; 
+        main.innerHTML = `<div class="card" style="max-width:720px;">
+            <div class="pg-head"><h3>신규 등록</h3><span class="pg-note">번호 범위를 한 번에 등록합니다</span></div>
+            <div class="pg-fields">
+                <label class="pg-field">코호트<input type="number" id="add-c" inputmode="numeric"></label>
+                <label class="pg-field">그룹<select id="add-g"><option value="0">G0</option><option value="1">G1</option><option value="2">G2</option><option value="3">G3</option><option value="4">G4</option><option value="5">G5</option></select></label>
+                <label class="pg-field">시작 번호<input type="number" id="add-s" inputmode="numeric"></label>
+                <label class="pg-field">끝 번호<input type="number" id="add-e" inputmode="numeric"></label>
+                <label class="pg-field">반입일<input type="date" id="add-d"></label>
+                <label class="pg-field">반입 주령<select id="add-age"><option value="">선택</option>${[5,6,7,8,9,10].map(v => `<option value="${v}">${v}주령</option>`).join('')}</select></label>
+            </div>
+            <button class="btn btn-green" onclick="saveBulk()">등록</button></div>`;
         document.getElementById('add-d').value = getTodayStr(); 
     }
     else if(view === 'rec') { 
@@ -715,7 +739,14 @@ else if(view === 'daily') {
         document.getElementById('re-date').value = getTodayStr(); 
     }
     else if(view === 'bp') { 
-        main.innerHTML = `<div class="card"><h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">BP Analyzer (PC Ver.)</h3><div class="bp-controls" style="background:var(--paper); padding:15px; border-radius:2px; border:1px solid var(--rule);"><label><input type="radio" name="bp-mode" value="control" checked> Control</label><label style="margin-left:20px;"><input type="radio" name="bp-mode" value="induction"> Induction</label><br><input type="file" id="bp-file-input" accept=".csv" multiple style="margin-top:15px; width:100%; border:2px dashed var(--ink); padding:10px; box-sizing:border-box;"></div><div id="bp-output" style="margin-top:20px;"></div></div>`; 
+        main.innerHTML = `<div class="card">
+            <div class="pg-head"><h3>BP 계산 · 입력</h3><span class="pg-note">혈압계에서 뽑은 CSV를 올리면 개체별로 평균을 내고 저장까지 합니다 (PC에서 사용)</span></div>
+            <div class="bp-controls" style="display:flex; align-items:center; gap:10px 22px; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:6px; margin:0;"><input type="radio" name="bp-mode" value="control" checked> Control</label>
+                <label style="display:inline-flex; align-items:center; gap:6px; margin:0;"><input type="radio" name="bp-mode" value="induction"> Induction</label>
+                <input type="file" id="bp-file-input" accept=".csv" multiple aria-label="혈압 CSV 파일" style="flex:1 1 280px; width:auto; min-width:0; border:1px dashed var(--ink); background:var(--paper); padding:12px; box-sizing:border-box;">
+            </div>
+            <div id="bp-output" style="margin-top:20px;"></div></div>`;
         document.getElementById('bp-file-input').addEventListener('change', loadBPFiles); 
     }
 }

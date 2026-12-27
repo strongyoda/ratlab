@@ -146,7 +146,7 @@ async function renderCageInputView(main) {
 
     main.innerHTML = `
     <div class="card">
-        <h3 style="margin:0 0 14px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">케이지별 입력</h3>
+        <div class="pg-head"><h3>케이지별 입력</h3></div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <label for="ci-cohort-sel" style="font-weight:bold; color:var(--ink);">코호트</label>
             <select id="ci-cohort-sel" style="width:auto; min-width:130px; padding:8px; border-radius:2px; border:1px solid #C9C5B8;">
@@ -158,9 +158,7 @@ async function renderCageInputView(main) {
                    style="width:auto; padding:7px; border-radius:2px; border:1px solid #C9C5B8;">
             <button class="btn-small btn-blue" onclick="ciLoad(${myToken})">시작</button>
         </div>
-        <div id="ci-date-note" style="font-size:0.8rem; color:var(--ink-soft); margin-top:7px;">
-            오늘 기록하면 그대로 두세요. 어제 것을 지금 넣어야 하면 날짜를 바꾸면 됩니다.
-        </div>
+        <div id="ci-date-note" style="font-size:0.8rem; color:var(--ink-soft);"></div>
     </div>
     <div id="ci-body"></div>`;
 
@@ -174,15 +172,23 @@ async function renderCageInputView(main) {
     bodyEl.addEventListener('change', ciMarkDirty);
 
     const sel = document.getElementById('ci-cohort-sel');
+    let liveCohorts = [];
     try {
         const rats = await getRatsWithCache();
+        liveCohorts = Array.from(new Set(rats.filter(r => r.status !== '사망' && !r.deathDate).map(r => String(r.cohort)).filter(Boolean)));
         const nums = Array.from(new Set(rats.map(r => String(r.cohort)).filter(Boolean)))
             .sort((a, b) => Number(b) - Number(a));
         sel.innerHTML = nums.map(n => `<option value="${n}">코호트 ${n}</option>`).join('');
     } catch (e) { sel.innerHTML = '<option value="">불러오기 실패</option>'; }
 
     // 다른 화면이 특정 케이지를 열어 달라고 했으면 바로 거기로
-    if (ciPending) { const p = ciPending; ciPending = null; await ciJumpTo(p.cohort, p.cageId, p.dead, myToken); }
+    if (ciPending) { const p = ciPending; ciPending = null; await ciJumpTo(p.cohort, p.cageId, p.dead, myToken); return; }
+
+    // 진행 중인 코호트가 하나뿐이면 고를 것이 없다 — 「시작」을 누른 것과 똑같이 바로 목록을 연다
+    if (liveCohorts.length === 1 && myToken === ciViewToken && document.getElementById('ci-cohort-sel') === sel) {
+        sel.value = liveCohorts[0];
+        if (sel.value === liveCohorts[0]) await ciLoad(myToken);
+    }
 }
 
 // 특정 케이지로 바로 들어간다. 코호트가 다르면 목록부터 다시 읽는다.
@@ -215,15 +221,18 @@ function ciSetDate(val) {
         note.innerHTML = ciIsBackdated()
             ? `<b style="color:#b45309;">${ciDate} 자로 기록합니다.</b> 시각은 그날의 지금 시각(${
                 new Date().toTimeString().slice(0,5)})으로 들어갑니다.`
-            : '오늘 기록하면 그대로 두세요. 어제 것을 지금 넣어야 하면 날짜를 바꾸면 됩니다.';
+            : '';
+        note.style.marginTop = note.innerHTML ? '7px' : '0';
     }
     if (ciCohort) ciLoad(ciViewToken);
 }
 
+let ciLoadSeq = 0;
 async function ciLoad(token) {
     if (token !== undefined && token !== ciViewToken) return;   // 옛 탭에서 온 호출
     const sel = document.getElementById('ci-cohort-sel');
     if (!sel || !sel.value) return alert('코호트를 먼저 선택하세요.');
+    const seq = ++ciLoadSeq;   // 불러오는 사이 다시 불러오면 먼저 것은 화면을 그리지 않는다 (열어 둔 폼을 목록이 덮지 않게)
     ciCohort = sel.value;
     // 화면을 켜둔 채 자정을 넘기면 작업일이 어제로 남아 어제 기록을 덮어썼다. 직접 고른 날짜가 아니면 오늘로.
     if (!ciDate || (!ciDatePicked && ciDate !== getTodayStr())) ciDate = getTodayStr();
@@ -263,6 +272,7 @@ async function ciLoad(token) {
         ciCages.sort((a, b) => Number(a.number) - Number(b.number));
 
         await ciLoadHistory();
+        if (seq !== ciLoadSeq) return;
         ciRenderList();
     } catch (e) {
         console.error(e);
@@ -434,7 +444,7 @@ function ciRenderList() {
     ${ciWeekendOutlookLine()}
     ${ciDoseAlertBanner(states)}
     <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid var(--ink); padding-bottom:6px;">
             <h4 style="margin:0; color:var(--ink);">오늘 진행</h4>
             <div style="display:flex; align-items:center; gap:10px;">
                 ${done ? `<button class="btn-small btn-blue" onclick="ciShowPrepSheet()">조제 지시 (${done})</button>` : ''}
@@ -568,10 +578,12 @@ function ciPrepPreviewCard() {
     const rows = items;
     const need = f => { const x = plan.plans.find(p => p.fill === f); return { cc: x.needCc, make: x.makeCc }; };
     const list = plan.fills;
+    // 원액은 사육실 가기 전에 만든다. 라운드를 시작한 뒤에는 접어 두고 케이지 목록을 위로 올린다.
+    const started = ciDoneToday.size > 0;
 
     return `
-    <div class="card" style="background:var(--ink); color:var(--paper); border-color:var(--ink); padding:14px 16px;">
-        <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; opacity:0.8;">조제 지시 · 사육실 가기 전 · 오늘 만들 원액</div>
+    <details class="card ci-prep" ${started ? '' : 'open'}>
+        <summary>오늘 만들 원액${started ? ` <span class="ci-prep-sub">남은 투약 케이지 <span class="mono">${rows.length}</span>개 기준</span>` : ''}</summary>
         ${list.map(f => {
             const n = need(f);
             return `<div style="display:flex; flex-wrap:wrap; align-items:baseline; column-gap:10px; row-gap:2px; margin:8px 0; border-bottom:1px solid rgba(250,249,245,0.18); padding-bottom:8px;">
@@ -583,15 +595,11 @@ function ciPrepPreviewCard() {
             </div>`;
         }).join('')}
         <div style="font-size:0.78rem; opacity:0.9; margin-top:6px;">
-            투약 케이지 <span class="mono">${rows.length}</span>개 · 원액 <span class="mono">${stock}</span> mg/mL · 15% 여유 포함
-            ${unknown.length ? ` · ${unknown.length}개(${unknown.map(u => ciEsc(u.number) + '번').join(', ')})는 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
-            ${tmItems.length ? `<br>「내일 시작 케이지 몫까지」 = 내일 시작하는 <span class="mono">${tmItems.map(t => ciEsc(t.number) + '번').join(', ')}</span>을 오늘 같이 만들 때 (그 케이지도 같은 양을 채운다고 보고)` : ''}
+            투약 케이지 <span class="mono">${rows.length}</span>개 · 원액 <span class="mono">${stock}</span> mg/mL · 15% 여유 포함 · 가루를 넣고 눈금까지 채웁니다
+            ${unknown.length ? `<br>${unknown.map(u => ciEsc(u.number) + '번').join(', ')}은 기록이 없거나 최근 섭취가 비정상이라 평균으로 추정` : ''}
+            ${tmItems.length ? `<br>내일 시작 케이지 = <span class="mono">${tmItems.map(t => ciEsc(t.number) + '번').join(', ')}</span>` : ''}
         </div>
-        <div style="font-size:0.73rem; opacity:0.72; margin-top:5px;">
-            오늘 물을 얼마나 채울지에 따라 골라서 만드세요. 주말·연휴 앞이면 많이 채웁니다.
-            물에 녹이는 게 아니라 가루를 넣고 눈금까지 채웁니다.
-        </div>
-    </div>`;
+    </details>`;
 }
 
 // 목록 맨 위에 오늘 챙겨야 할 것만 모아 띄운다.
@@ -605,21 +613,18 @@ function ciDoseAlertBanner(states) {
 
     if (!noDate.length && !today.length && !soon.length) return '';
 
-    const row = (color, bg, bd, title, list, desc) => !list.length ? '' : `
-        <div style="padding:9px 11px; border-radius:2px; background:${bg}; border:1px solid ${bd}; margin-bottom:6px;">
-            <b style="color:${color}; font-size:0.88rem;">${title} · <span class="mono">${list.join(', ')}</span></b>
-            <div style="font-size:0.76rem; color:${color}; opacity:0.88; margin-top:2px;">${desc}</div>
+    const row = (color, title, list, desc) => !list.length ? '' : `
+        <div class="pg-row">
+            <span class="pg-mark" style="background:${color};"></span>
+            <div class="pg-row-main"><b>${title}</b> <span class="mono">${list.join(', ')}</span>
+                <div class="pg-row-sub">${desc}</div></div>
         </div>`;
 
     return `
-    <div class="card" style="padding:12px 13px;">
-        <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; color:var(--ink-soft); margin-bottom:7px;">투약 알림</div>
-        ${row('#7C2A30', 'var(--stock-pink-soft)', 'var(--stock-pink)', '기준 날짜 없음', noDate,
-              '수술일이 비어 있어 투약이 시작되지 않습니다. 날짜를 먼저 넣으세요.')}
-        ${row('var(--ink)', 'var(--stock-blue-soft)', 'var(--ink-blue)', '오늘 투약 시작', today,
-              '오늘부터 물에 원액을 넣습니다.')}
-        ${row('#6B571C', 'var(--stock-canary-soft)', '#E3C55C', '곧 시작', soon,
-              '3일 이내에 시작합니다. 원액을 미리 준비하세요.')}
+    <div class="card" style="padding:8px 16px;">
+        ${row('var(--stamp)', '투약 기준 날짜 없음', noDate, '수술일이 비어 투약이 시작되지 않습니다. 날짜를 먼저 넣으세요.')}
+        ${row('var(--ink-blue)', '오늘 투약 시작', today, '오늘부터 물에 원액을 넣습니다.')}
+        ${row('var(--stock-canary)', '3일 안에 투약 시작', soon, '원액을 미리 준비하세요.')}
     </div>`;
 }
 
@@ -821,7 +826,7 @@ function ciTodayCard() {
     const foodNoWater = items.some(i => i.kind === 'food') && ciForm.noWater;
     return `
     <div class="card" style="padding-top:10px; padding-bottom:10px;">
-        <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:6px;">오늘 이 케이지</div>
+        <div class="ci-step" style="border-bottom:none; margin-bottom:4px; padding-bottom:0;">오늘 이 케이지</div>
         ${regimen}
         ${items.filter(i => !(regimen && (i.kind === 'food' || i.kind === 'soon'))).map(i => `<span style="display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:2px; font-size:0.8rem; font-weight:600; ${CI_TODAY_FACE[i.face] || CI_TODAY_FACE.ink}">${ciEsc(i.text)}</span>`).join('')}
         ${auto.length ? `<div style="font-size:0.77rem; color:var(--ink-soft); margin-top:4px;">
@@ -860,7 +865,6 @@ function ciMrBlock(tare, tareIsOwn, lastBig) {
     return `
         <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:8px;">
             물은 <b>MR실에 내려가기 전에 잰 값과 그 시각</b>, 사료는 <b>지금 잰 잔량</b>을 넣습니다.
-            안 쟀으면 비워 두세요 — 이 구간만 계산에서 빠집니다.
         </div>
         ${water}
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
@@ -940,16 +944,14 @@ function ciRenderForm() {
             ${last ? `· 물 <span class="mono">${last.waterGiven}</span>mL / 사료 <span class="mono">${last.foodGiven}</span>g 채움` : ''}
         </div>
         ${redo ? `<div style="margin-top:6px; padding:6px 9px; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; font-size:0.78rem; color:#7a5c00;">
-            <b>오늘 저장한 값을 그대로 불러왔습니다.</b> 확인하거나 고칠 수 있습니다.
-            다시 저장하면 오늘 기록을 <b>교체</b>하며, 섭취량은
-            ${ciPrevFeed[ciCurrent] ? ciPrevFeed[ciCurrent].dateStr + ' 기록' : '직전 기록'}과 비교해 다시 계산됩니다.
-            채운 물을 바꾸지 않으면 이미 넣은 원액 양은 그대로 둡니다.
+            <b>오늘 저장한 값입니다.</b> 다시 저장하면 오늘 기록을 <b>교체</b>합니다
+            (섭취량은 ${ciPrevFeed[ciCurrent] ? ciPrevFeed[ciCurrent].dateStr + ' 기록' : '직전 기록'}과 비교 · 채운 물을 안 바꾸면 원액 양 그대로).
         </div>` : ''}
     </div>
     ${ciTodayCard()}
 
     <div class="card">
-        <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:5px;">1 · 꺼내서 무게 재기</div>
+        <div class="ci-step">1 · 꺼내서 무게 재기</div>
 
         <div style="margin-bottom:10px; padding:9px 11px; border-radius:2px;
                     background:${(proc || surg || bpDay) ? 'var(--stock-canary-soft)' : 'var(--paper)'};
@@ -957,42 +959,29 @@ function ciRenderForm() {
             <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:6px;">
                 ${last ? `${lastStr} 이후` : '지난 기록 이후'}에 있었던 일
             </div>
-            <label style="display:block; font-size:0.88rem; cursor:pointer;">
+            <label class="ci-evt">
                 <input type="checkbox" ${surg ? 'checked' : ''}
                        onchange="ciToggleSurgery(this.checked)" style="width:auto;">
                 <b>수술 (OVX · Ligation)</b>
-                <div style="font-size:0.77rem; color:var(--ink-soft); margin:3px 0 0 22px;">
-                    물통을 우리가 다뤘으므로 <b>잔량은 평소대로 재서 기록</b>합니다.
-                    마취로 덜 마신 값이라 <b>약물 지시량 계산에서만</b> 빠집니다.
-                </div>
+                ${surg ? `<div class="ci-evt-sub">잔량은 평소대로 잽니다. 마취로 덜 마신 값이라 <b>약 계산에서만</b> 빠집니다.</div>` : ''}
             </label>
-            <label style="display:block; font-size:0.88rem; cursor:pointer; margin-top:7px;
-                          padding-top:7px; border-top:1px dashed #E3C55C;">
+            <label class="ci-evt">
                 <input type="checkbox" ${ciForm.flags.includes('BP일') ? 'checked' : ''}
                        onchange="ciToggleBP(this.checked)" style="width:auto;">
                 <b>혈압 측정 (BP)</b>
-                <div style="font-size:0.77rem; color:var(--ink-soft); margin:3px 0 0 22px;">
-                    물통은 우리가 다루므로 <b>잔량은 평소대로 재서 기록</b>합니다.
-                    재는 동안 몇 시간 물을 못 마셔 낮게 나온 값이라 <b>약물 지시량 계산에서만</b> 빠집니다.
-                </div>
+                ${bpDay ? `<div class="ci-evt-sub">잔량은 평소대로 잽니다. 재는 동안 못 마셔 낮은 값이라 <b>약 계산에서만</b> 빠집니다.</div>` : ''}
             </label>
-            <label style="display:block; font-size:0.88rem; cursor:pointer; margin-top:7px;
-                          padding-top:7px; border-top:1px dashed #E3C55C;">
+            <label class="ci-evt">
                 <input type="checkbox" ${proc ? 'checked' : ''}
                        onchange="ciToggleProcedure(this.checked)" style="width:auto;">
                 <b>MR 촬영</b>
-                <div style="font-size:0.77rem; color:var(--ink-soft); margin:3px 0 0 22px;">
-                    MR실을 오간 물통은 흘려서 잔량을 쓸 수 없습니다.
-                    <b>내려가기 전에 물통을 재 뒀으면</b> 그 무게와 시각을, 사료는 지금 잰 잔량을 넣습니다.
-                </div>
             </label>
         </div>
 
         ${first ? `
         <div style="padding:9px 11px; background:var(--stock-green-soft); border:1px solid var(--approve); border-radius:2px; font-size:0.82rem; color:var(--approve);">
-            이 케이지의 <b>첫 기록</b>입니다. 뺄 지난 채움이 없어 잔량은 재지 않습니다.
-            아래 <b>2단계 새 통 빈 무게</b> · <b>3단계 체중</b> · <b>4단계 채운 무게</b>만 넣으세요.
-            <br>새 통에 물을 채워 저울에 올린 값은 <b>4단계</b>에 넣습니다.
+            이 케이지의 <b>첫 기록</b>이라 잔량은 재지 않습니다.
+            <b>2단계 새 통 빈 무게</b> · <b>3단계 체중</b> · <b>4단계 채운 통 무게</b>만 넣으세요.
         </div>` : proc ? ciMrBlock(tare, tareIsOwn, lastBig) : `
         ${tare > 0 ? `
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
@@ -1030,8 +1019,7 @@ function ciRenderForm() {
             <span style="font-size:0.85rem; color:var(--ink-soft); width:52px;">회</span>
         </div>
         <div style="font-size:0.75rem; color:var(--ink-soft); margin:4px 0 0 62px;">
-            지난 기록 이후 물통을 뗐다 낀 횟수. 비워두면 <b>체중을 잰 날</b> 기준으로 ${autoHandlings}회로 잡습니다.
-            (주말처럼 아무도 안 간 날은 세지 않습니다)
+            지난 기록 이후 물통을 뗐다 낀 횟수 · 비우면 체중 잰 날 기준 ${autoHandlings}회
         </div>` : ''}
         `}
 
@@ -1039,7 +1027,7 @@ function ciRenderForm() {
     </div>
 
     <div class="card">
-        <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:5px;">2 · 물 · 사료 갈기 — 새 물통</div>
+        <div class="ci-step">2 · 물 · 사료 갈기 — 새 물통</div>
         <div style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:10px; font-size:0.88rem;">
             <label style="cursor:pointer;">
                 <input type="checkbox" ${ciForm.noWater ? 'checked' : ''}
@@ -1056,27 +1044,23 @@ function ciRenderForm() {
                        onchange="ciToggleNoBoth(this.checked)" style="width:auto;">
                 <b>둘 다 그대로 둠</b> <span style="color:var(--ink-soft); font-size:0.8rem;">(체중만 재는 날)</span>
             </label>
-            <span style="color:var(--ink-soft); font-size:0.8rem; flex-basis:100%;">
-                잰 것을 그대로 다시 넣습니다. 사료만 갈 날은 <b>물 그대로 둠</b>만 켜세요.
-            </span>
         </div>
         ${tare > 0 ? ciBottleSizeRow(lastBig) : ''}
         ${(ciForm.noWater || ciForm.noFood) ? `
         <div style="margin-top:8px; padding:8px 10px; background:var(--paper); border:1px dashed var(--rule); border-radius:2px; font-size:0.8rem; color:var(--ink-soft);">
-            ${ciForm.noWater ? `물은 잰 통(<b id="ci-nr-wr" class="mono">${ciForm.waterRemaining || '-'} g</b>)을 그대로 다시 답니다. 약도 넣지 않습니다.<br>` : ''}
-            ${ciForm.noFood ? `사료는 잰 것(<b id="ci-nr-fr" class="mono">${ciForm.foodRemaining || '-'} g</b>)을 그대로 다시 넣습니다.<br>` : ''}
-            그대로 둔 쪽은 <b>오늘 잔량</b>이 다음 구간의 기준이 되므로 섭취량은 끊기지 않습니다.
+            ${ciForm.noWater ? `물은 잰 통(<b id="ci-nr-wr" class="mono">${ciForm.waterRemaining || '-'} g</b>)을 그대로 다시 답니다. 약도 넣지 않습니다.${ciForm.noFood ? '<br>' : ''}` : ''}
+            ${ciForm.noFood ? `사료는 잰 것(<b id="ci-nr-fr" class="mono">${ciForm.foodRemaining || '-'} g</b>)을 그대로 다시 넣습니다.` : ''}
         </div>` : ''}
     </div>
 
     <div class="card">
-        <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:5px;">3 · 쥐 체중과 상태</div>
+        <div class="ci-step">3 · 쥐 체중과 상태</div>
         ${occ.map(r => ciRatBlock(r)).join('')}
     </div>
 
     ${(ciForm.noWater && ciForm.noFood) ? '' : `
     <div class="card">
-        <div class="mono" style="font-size:0.72rem; letter-spacing:0.1em; color:var(--ink); font-weight:700; margin-bottom:10px; border-bottom:3px double var(--ink); padding-bottom:5px;">${ciForm.noWater ? '4 · 채운 사료 무게' : '4 · 채운 무게 → 약 넣을 양'}</div>
+        <div class="ci-step">${ciForm.noWater ? '4 · 채운 사료 무게' : '4 · 채운 무게 → 약 넣을 양'}</div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
             ${ciForm.noWater ? '' : `
             <div style="flex:1; min-width:170px;">
@@ -1095,7 +1079,6 @@ function ciRenderForm() {
                 <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:3px;">물 (mL)</div>
                 <input type="number" inputmode="decimal" value="${ciEsc(ciForm.waterGiven)}"
                        oninput="ciSet('waterGiven', this.value)" aria-label="채울 물 (밀리리터)" style="width:100%; height:42px;">`}
-                <div id="ci-fs-rec">${ciFillAdviceHtml()}</div>
             </div>
             ${showBottle ? `
             <div style="width:100px;">
@@ -1120,10 +1103,7 @@ function ciRenderForm() {
                        oninput="ciSet('foodGiven', this.value)" aria-label="채운 사료 (그램)" style="width:100%; height:42px;">
             </div>`}
         </div>
-        ${ciForm.noWater ? '' : `
-        <div style="font-size:0.75rem; color:var(--ink-soft); margin-top:8px;">
-            채운 통을 저울에 올리면 바로 아래에 넣을 원액이 나옵니다. 원액은 <b>무게를 잰 뒤에</b> 넣습니다.
-        </div>`}
+        ${ciForm.noWater ? '' : `<div id="ci-fs-rec">${ciFillAdviceHtml()}</div>`}
     </div>`}
 
     <div id="ci-dose"></div>
@@ -1136,10 +1116,7 @@ function ciRenderForm() {
             <input type="checkbox" ${ciForm.flags.includes('이상') ? 'checked' : ''}
                    onchange="ciToggleFlag('이상', this.checked)" style="width:auto;">
             누수·엎어짐 등 이상 있었음 (이 구간은 계산에서 제외)
-            <div style="font-size:0.75rem; color:var(--ink-soft); margin:3px 0 0 22px;">
-                잰 값은 그대로 기록에 남기고 계산에서만 뺍니다.
-                MR·BP 때문이라면 위쪽 체크를 쓰세요 — 사유를 나눠 집계합니다.
-            </div>
+            <div style="font-size:0.75rem; color:var(--ink-soft); margin:3px 0 0 22px;">MR·BP 때문이면 1단계 체크를 쓰세요</div>
         </label>
     </div>
     </div>
@@ -1512,7 +1489,6 @@ function ciBottleSizeRow(lastBig) {
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <span style="font-size:0.85rem; color:var(--ink-soft); width:52px;">새 통</span>
             ${btn(CI_BOTTLE_STD, '700 통')}${btn(CI_BOTTLE_BIG, '1000 통')}
-            <span style="font-size:0.75rem; color:var(--ink-soft);">주말·연휴처럼 오래 버텨야 할 때 1000</span>
         </div>
         <div id="ci-bottle-rec">${ciBottleRecHtml()}</div>
         <div style="display:flex; align-items:center; gap:10px; margin:0 0 4px;">
@@ -1525,14 +1501,10 @@ function ciBottleSizeRow(lastBig) {
         </div>
         <div id="ci-newtare-warn" style="font-size:0.76rem; color:var(--stamp); margin:0 0 10px 62px;" ${Number(ciForm.newTare) > 0 ? 'hidden' : ''}>
             ${fallback > 0
-                ? `새로 거는 통을 비운 채 저울에 올려 넣으세요. ` + ((big ? lastBig : !lastBig)
-                    ? `쓰던 통을 비워 다시 채웠으면 비워 둬도 됩니다 — 그 통 무게 <span class="mono">${fallback}</span> g으로 뺍니다.`
-                    : `비우면 ${big ? '코호트 기본값' : '등록된'} <span class="mono">${fallback}</span> g으로 뺍니다.`)
+                ? ((big ? lastBig : !lastBig)
+                    ? `쓰던 통을 그대로 쓰면 비워 두세요 — <span class="mono">${fallback}</span> g으로 뺍니다. 새 통이면 빈 채로 재서 넣으세요.`
+                    : `빈 채로 재서 넣으세요. 비우면 ${big ? '코호트 기본값' : '등록된'} <span class="mono">${fallback}</span> g으로 뺍니다.`)
                 : `${big ? '1000 통' : '이 자리'} 빈 무게가 등록돼 있지 않습니다 — 넣어야 채운 양이 계산됩니다.`}
-        </div>
-        <div style="font-size:0.75rem; color:var(--ink-soft); margin:-6px 0 10px 62px;">
-            ${ciBaseline(ciCurrent) ? `1단계에서 잰 잔량은 떼어낸 통(<span class="mono">${ciTareOf(ciCurrent)}</span> g) 기준입니다.` : ''}
-            ${big ? '' : '새 통 무게는 저장할 때 이 자리에 등록되어 다음 회차 잔량 계산에 쓰입니다.'}
         </div>
         ${(big && !(Number(h.bigLossPerHandling) > 0)) ? `
         <div style="font-size:0.78rem; color:#7a5c00; margin:-4px 0 10px 62px;">
@@ -2238,8 +2210,7 @@ function ciUpdateDose() {
         box.innerHTML = `<div class="card" style="background:var(--stock-canary-soft); border:1px solid #E3C55C;">
             <b style="color:#7a5c00;">${ciEsc(rule.substance)} 지시량 계산 대기</b>
             <div style="font-size:0.8rem; color:#7a5c00; margin-top:4px;">
-                <b>물 채운 통 무게를 먼저 넣으세요.</b> 지금 채울 물 값(${Number(ciForm.waterGiven).toFixed(0)} mL)은
-                지난번 채운 양이 자동으로 들어온 것이라, 그대로 조제하면 농도가 틀립니다.
+                <b>물 채운 통 무게를 먼저 넣으세요.</b> 지금 값(${Number(ciForm.waterGiven).toFixed(0)} mL)은 지난번 채운 양입니다.
             </div>
         </div>`;
         return;
@@ -3244,7 +3215,7 @@ async function ciShowPrepSheet() {
     const body = document.getElementById('ci-body');
     body.innerHTML = `
     <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px double var(--ink); padding-bottom:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:6px;">
             <h4 style="margin:0; color:var(--ink);">오늘 조제 지시</h4>
             <button class="btn-small db-tap" onclick="ciRenderList()" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);">← 목록</button>
         </div>

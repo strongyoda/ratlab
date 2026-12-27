@@ -34,16 +34,11 @@ const beEsc = s => String(s ?? '').replace(/[&<>"']/g,
 async function renderBatchEntryView(main) {
     main.innerHTML = `
     <div class="card">
-        <h3 style="margin:0 0 12px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">일괄 입력</h3>
-        <div style="font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px;">
-            오늘 같은 처치를 받은 개체들을 골라 한 번에 기록합니다.
-        </div>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label for="be-cohort" style="font-weight:bold; color:var(--ink);">코호트</label>
-            <select id="be-cohort" style="width:auto; min-width:130px; padding:8px; border-radius:2px; border:1px solid #C9C5B8;">
+        <div class="pg-head"><h3>일괄 입력</h3>
+            <select id="be-cohort" aria-label="코호트" style="width:auto; min-width:120px; padding:6px 8px;">
                 <option value="">로딩 중...</option>
-            </select>
-        </div>
+            </select></div>
+        <div class="pg-note">사망한 개체의 지난 날짜나 투약 시작일을 채울 때 씁니다. 오늘 생긴 일은 <button type="button" class="pg-linkbtn" style="font-size:inherit;" onclick="go('events')">사건 기록</button></div>
     </div>
     <div id="be-body"></div>`;
 
@@ -58,9 +53,11 @@ async function renderBatchEntryView(main) {
     const rats = await getRatsWithCache();
     const nums = Array.from(new Set(rats.map(r => String(r.cohort)).filter(Boolean)))
         .sort((a, b) => Number(b) - Number(a));
-    sel.innerHTML = `<option value="">코호트 선택...</option>` +
-        nums.map(n => `<option value="${n}">코호트 ${n}</option>`).join('');
+    // 기본은 생존 개체가 있는 가장 최근 코호트 (사건 기록과 같다)
+    const def = nums.find(n => rats.some(r => String(r.cohort) === n && r.status !== '사망')) || nums[0] || '';
+    sel.innerHTML = nums.map(n => `<option value="${n}" ${n === def ? 'selected' : ''}>코호트 ${n}</option>`).join('');
     sel.onchange = () => beLoad(sel.value);
+    if (def) beLoad(def);
 }
 
 async function beLoad(cohort) {
@@ -214,7 +211,7 @@ function beSetBatch(v) {
     beBatch = Number(v) || '';
     // 화면에서 안 보이는 배치의 선택은 버린다 — 보이지 않는 개체가 같이 저장되지 않게
     if (beBatch) bePicked = new Set([...bePicked].filter(id => beVisible().some(r => r.ratId === id)));
-    beRender();
+    beRedraw();
 }
 
 function beRatChip(r) {
@@ -229,25 +226,27 @@ function beRatChip(r) {
                ${dead ? 'opacity:0.5;' : ''}">
         <div style="display:flex; align-items:center; gap:6px;">
             <span aria-hidden="true" style="font-size:1rem;">${picked ? '☑' : '☐'}</span>
-            <b class="mono">${beEsc(r.ratId)}</b>${dead ? ' <span aria-hidden="true">💀</span>' : ''}
+            <b class="mono">${beEsc(r.ratId)}</b>${dead ? ' <span style="font-size:0.72rem;">사망</span>' : ''}
         </div>
         ${exist ? `<div style="font-size:0.72rem; color:#7A5C00; margin-top:2px;">이미 있음: ${beEsc(exist)}</div>` : ''}
     </button>`;
 }
 
 function beSetType(t) { beType = t; beRender(); }
-function bePick(id) { bePicked.has(id) ? bePicked.delete(id) : bePicked.add(id); beRender(); }
+// 고르는 동안 다시 그리기 — 위에서 고른 날짜·시점은 그대로 둔다
+function beRedraw() { keepFormValues(['be-date', 'be-mr-tp', 'be-mr-size', 'be-mr-loc', 'be-sample-type'], beRender); }
+function bePick(id) { bePicked.has(id) ? bePicked.delete(id) : bePicked.add(id); beRedraw(); }
 function bePickAll(on) {
     // 고른 배치 안에서만 (배치를 안 골랐으면 전체)
     bePicked = new Set(on ? beVisible().filter(r => r.status !== '사망').map(r => r.ratId) : []);
-    beRender();
+    beRedraw();
 }
 function bePickGroup(g) {
     const ids = beVisible().filter(r => (beHousing[r.ratId] ? `${beHousing[r.ratId]}번 케이지` : '미배정') === g)
         .filter(r => r.status !== '사망').map(r => r.ratId);
     const allOn = ids.every(id => bePicked.has(id));
     ids.forEach(id => allOn ? bePicked.delete(id) : bePicked.add(id));
-    beRender();
+    beRedraw();
 }
 
 async function beSave() {

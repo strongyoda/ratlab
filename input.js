@@ -354,7 +354,7 @@ window.saveGrpMemo = async function(c, g) {
     const key = `memo_${g}`; // DB에 저장될 키값 (예: memo_G1)
     try {
         await db.collection("cohortNotes").doc(String(c)).set({ [key]: val }, { merge: true }); 
-        document.getElementById(`memo-txt-${c}-${g}`).innerText = val || '그룹 메모';
+        document.getElementById(`memo-txt-${c}-${g}`).innerText = val;
         toggleGrpMemo(c, g);
     } catch(e) { console.error(e); alert("메모 저장 실패"); }
 }

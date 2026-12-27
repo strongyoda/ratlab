@@ -22,7 +22,7 @@ function evBatchSummary(list) {
 function evSetBatch(v) {
     evBatch = Number(v) || '';
     if (evBatch) evPicked = new Set([...evPicked].filter(id => evVisible().some(r => r.ratId === id)));
-    evRender();
+    evRedraw();
 }
 
 // 순서 = 개체의 생애 순서. kind: save(여기서 저장) · route(다른 화면으로 데려감) · judge(판정 대기 목록)
@@ -33,13 +33,13 @@ const EV_TYPES = {
     nacl:      { label: '고염식 시작',    kind: 'save',  field: 'naclStartDate' },
     naclEnd:   { label: '고염식 중단',    kind: 'save',  field: 'naclEndDate' },   // 일반식으로 바꾼 날. C14 G3는 설정이 알아서 하니 따로 적을 필요 없음
     bapn:      { label: 'BAPN 시작',     kind: 'save',  field: 'bapnStartDate' },
-    assign:    { label: '군 배정 (전환일)', kind: 'assign' },
-    bp:        { label: 'BP 측정',       kind: 'route', view: 'bp',    note: 'BP 계산 & 입력에서 CSV를 올립니다. 그날 케이지별 입력에는 「BP일」 표시를 켜세요 — 반동 구간이 농도 기준에서 빠집니다.' },
+    assign:    { label: '군 배정', kind: 'assign' },
+    bp:        { label: 'BP 측정',       kind: 'route', view: 'bp',    note: 'CSV를 올려 저장합니다. 그날 케이지별 입력에서는 「혈압 측정」을 켜세요 — 반동 구간이 농도 기준에서 빠집니다.' },
     mr:        { label: 'MR 촬영',       kind: 'save',  field: 'mrDates' },
-    move:      { label: '이동 · 합사',    kind: 'route', view: 'cages', note: '케이지 현황에서 끌어다 옮깁니다. 오늘 그 케이지의 급여 입력을 먼저 끝내고 옮기세요 — 입력 전에 옮기면 체중·마리수가 어긋난 채 조제됩니다.' },
+    move:      { label: '이동 · 합사',    kind: 'route', view: 'cages', note: '오늘 그 케이지의 급여 입력을 먼저 끝내고 옮기세요 — 입력 전에 옮기면 체중·마리수가 어긋난 채 조제됩니다.' },
     death:     { label: '사망 발견',      kind: 'death' },
     sacrifice: { label: '희생 · 샘플',    kind: 'save',  field: 'sampleDate' },
-    judge:     { label: '사인 · ARE 판정', kind: 'judge' }
+    judge:     { label: '사인 · ARE', kind: 'judge' }
 };
 
 const evEsc = s => String(s ?? '').replace(/[&<>"']/g,
@@ -75,7 +75,7 @@ function evCheck(type, r) {
     if (type === 'mr') return r.surgeryDate ? null : { text: '결찰 기록 없음 (POD 계산 불가)' };
     if (type === 'sacrifice') return null;
     const have = r[t.field];
-    if (have) return { text: `이미 있음 ${evEsc(have)} — 덮어씁니다` };
+    if (have) return { have: true, text: evEsc(have) };
     if (type === 'ligation' && !r.ovxDate && evCfg && (evCfg.dosing || []).some(x => x.startAnchor === 'ovx')) return { text: 'OVX 기록 없음' };
     if (type === 'bapn' && !r.surgeryDate) return { text: '결찰 기록 없음' };
     if (type === 'naclEnd' && !r.ovxDate) return { text: 'OVX 기록 없음' };
@@ -85,17 +85,11 @@ function evCheck(type, r) {
 // ---------- 진입 ----------
 async function renderEventsView(main) {
     main.innerHTML = `
-    <div class="card">
-        <h3 style="margin:0 0 6px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">사건 기록</h3>
-        <div style="font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px;">
-            개체에게 생긴 일을 적는 곳입니다. 지금 단계에서 가능한 사건만 열립니다.
-        </div>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label for="ev-cohort" style="font-weight:bold; color:var(--ink);">코호트</label>
-            <select id="ev-cohort" style="width:auto; min-width:130px; padding:8px; border-radius:2px; border:1px solid #C9C5B8;">
+    <div class="card" style="margin-bottom:0; border-bottom:none; padding-bottom:0;">
+        <div class="pg-head"><h3>사건 기록</h3>
+            <select id="ev-cohort" aria-label="코호트" style="width:auto; min-width:120px; padding:6px 8px;">
                 <option value="">로딩 중...</option>
-            </select>
-        </div>
+            </select></div>
     </div>
     <div id="ev-body"></div>`;
 
@@ -108,6 +102,8 @@ async function renderEventsView(main) {
             case 'type':   evSetType(v.type); break;
             case 'pick':   evPick(v.rat); break;
             case 'pickall': evPickAll(v.on === '1'); break;
+            case 'pickcage': evPickCage(v.cage); break;
+            case 'done':   evShowDone = !evShowDone; evRedraw(); break;
             case 'save':   evSave(); break;
             case 'death':  evGoDeath(); break;
             case 'detail': wfOpenDetail(v.rat); break;
@@ -152,7 +148,12 @@ async function evLoad(cohort) {
     }
 }
 
-function evSetType(t) { evType = t; evPicked = new Set(); evRender(); }
+function evSetType(t) { evType = t; evPicked = new Set(); evShowDone = false; evRender(); }
+// 고르는 동안 다시 그리기 — 위에서 고른 날짜·시점은 그대로 둔다
+function evRedraw() { keepFormValues(['ev-date', 'ev-mr-tp', 'ev-mr-size', 'ev-mr-loc', 'ev-sample'], evRender); }
+// 아직 이 기록이 없는 개체 = 보통 오늘 적을 대상. 이미 있는 개체는 접어 두고, 날짜를 고칠 때만 펼친다
+let evShowDone = false;
+const evIsOpen = r => { const c = evCheck(evType, r); return !c || (!c.block && !c.have); };
 function evPick(id) {
     if (!evType) return;
     const r = evRats.find(x => x.ratId === id);
@@ -160,26 +161,29 @@ function evPick(id) {
     if (c && c.block) return;
     if (evType === 'death') { evPicked = new Set(evPicked.has(id) ? [] : [id]); }   // 사망은 한 마리씩 — 케이지별 입력으로 데려간다
     else evPicked.has(id) ? evPicked.delete(id) : evPicked.add(id);
-    evRender();
+    evRedraw();
+}
+// 케이지 번호를 누르면 그 케이지에서 적을 수 있는 개체를 한꺼번에
+function evPickCage(cid) {
+    const ids = evVisible().filter(r => String(evHousing[r.ratId] || '') === String(cid) && evIsOpen(r)).map(r => r.ratId);
+    const allOn = ids.every(id => evPicked.has(id));
+    ids.forEach(id => allOn ? evPicked.delete(id) : evPicked.add(id));
+    evRedraw();
 }
 function evPickAll(on) {
-    // 고른 배치 안에서만 (배치를 안 골랐으면 전체)
-    evPicked = new Set(on ? evVisible().filter(r => !evCheck(evType, r) || !evCheck(evType, r).block).map(r => r.ratId) : []);
-    evRender();
+    // 고른 배치 안에서만 (배치를 안 골랐으면 전체). 이미 기록이 있는 개체는 넣지 않는다 — 덮어쓰기는 하나씩 골라서
+    evPicked = new Set(on ? evVisible().filter(evIsOpen).map(r => r.ratId) : []);
+    evRedraw();
 }
 
 // ---------- 화면 ----------
 function evRender() {
     const body = document.getElementById('ev-body');
-    const alive = evRats.filter(r => evStage(r).key !== 'dead').length;
     const waiting = evRats.filter(r => evStage(r).key === 'dead' && !evStage(r).judged).length;
 
     body.innerHTML = `
-    <div class="card">
-        <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:8px;">
-            생존 <b class="mono" style="color:var(--ink);">${alive}</b> · 판정 대기 <b class="mono" style="color:${waiting ? 'var(--stamp)' : 'var(--ink)'};">${waiting}</b>
-        </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(118px,1fr)); gap:6px;">
+    <div class="card" style="border-top:none; padding-top:0;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(104px,1fr)); gap:6px;">
             ${Object.entries(EV_TYPES).map(([k, v]) => {
                 const n = k === 'judge' ? waiting : null;
                 const on = evType === k;
@@ -191,17 +195,16 @@ function evRender() {
                 </button>`; }).join('')}
         </div>
     </div>
-    ${evType ? evTypeCard() : `<div class="card" style="color:var(--ink-soft); font-size:0.88rem;">위에서 사건을 고르세요.</div>`}`;
+    ${evType ? evTypeCard() : ''}`;
     if (evType === 'assign' && typeof raMount === 'function') raMount();
 }
 
 function evTypeCard() {
     const t = EV_TYPES[evType];
     if (t.kind === 'route') return `
-    <div class="card" style="background:var(--ink); color:var(--paper); border-color:var(--ink);">
-        <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; opacity:0.8;">${evEsc(t.label)} · 저장 위치</div>
-        <div style="font-size:0.95rem; margin:8px 0 12px 0; line-height:1.6;">${evEsc(t.note)}</div>
-        <button data-ev="go" data-view="${t.view}" class="btn-small db-tap" style="background:var(--paper); color:var(--ink);">${evEsc(getTitleForView(t.view))}로 이동</button>
+    <div class="card">
+        <div style="font-size:0.92rem; margin-bottom:12px; line-height:1.6;">${evEsc(t.note)}</div>
+        <button data-ev="go" data-view="${t.view}" class="btn-small btn-blue db-tap">${evEsc(getTitleForView(t.view))} 열기</button>
     </div>`;
     if (t.kind === 'judge') return evJudgeCard();
     if (t.kind === 'death') return evDeathCard();
@@ -209,57 +212,70 @@ function evTypeCard() {
     return evSaveCard();
 }
 
-// 개체 칩. 케이지별 묶음은 라운드 단위로 고르기 쉽게 — 일괄 입력과 같다.
-function evGroups() {
+// 개체 칩. 케이지별 묶음은 라운드 단위로 고르기 쉽게 — 한 줄에 케이지 하나.
+function evGroups(list) {
     const g = {};
-    evVisible().forEach(r => {
-        const cid = evHousing[r.ratId];
-        const key = cid ? `${evCageNo[cid] ?? cid}번 케이지` : '미배정';
-        (g[key] = g[key] || []).push(r);
-    });
-    return Object.keys(g).sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b)).map(k => [k, g[k]]);
+    list.forEach(r => { const cid = evHousing[r.ratId] || ''; (g[cid] = g[cid] || []).push(r); });
+    return Object.keys(g).map(cid => ({ cid, no: cid ? (evCageNo[cid] ?? cid) : null, rats: g[cid] }))
+        .sort((a, b) => (a.no === null) - (b.no === null) || Number(a.no) - Number(b.no) || String(a.no).localeCompare(String(b.no)));
+}
+// 칩에 쓰는 짧은 단계 — 「결찰 후 POD 48」 → 「POD 48」, 날짜는 연도를 뺀다
+function evShortStage(r) {
+    return evStage(r).label.replace('결찰 후 ', '').replace(/\d{4}-(\d{2}-\d{2})/g, '$1');
 }
 function evChip(r) {
     const c = evCheck(evType, r);
-    const st = evStage(r);
     const picked = evPicked.has(r.ratId);
-    const block = c && c.block;
+    const block = !!(c && c.block);
+    const sub = c && c.have ? `기록 <span class="mono">${c.text}</span>`
+        : `${evEsc(evShortStage(r))}${c ? ` · <span class="ev-warn">${c.text}</span>` : ''}`;
     return `
-    <button data-ev="pick" data-rat="${evEsc(r.ratId)}" aria-pressed="${picked}" ${block ? 'disabled' : ''}
-        style="text-align:left; padding:8px 10px; border-radius:2px; cursor:${block ? 'default' : 'pointer'}; font-size:0.85rem;
-               border:${picked ? '2px solid var(--ink)' : '1px solid var(--rule)'};
-               background:${picked ? 'var(--stock-canary-soft)' : 'var(--sheet)'}; ${block ? 'opacity:0.45;' : ''}">
-        <div style="display:flex; align-items:center; gap:6px;">
-            <span aria-hidden="true">${block ? '—' : picked ? '☑' : '☐'}</span>
-            <b class="mono">${evEsc(r.ratId)}</b>
-        </div>
-        <div style="font-size:0.72rem; color:var(--ink-soft); margin-top:2px;">${evEsc(st.label)}</div>
-        ${c ? `<div style="font-size:0.72rem; color:${block ? 'var(--ink-soft)' : '#7A5C00'}; margin-top:2px;">${c.text}</div>` : ''}
+    <button data-ev="pick" data-rat="${evEsc(r.ratId)}" aria-pressed="${picked}" ${block ? 'disabled' : ''} class="ev-chip${picked ? ' on' : ''}">
+        <span class="ev-box" aria-hidden="true">${picked ? '✓' : ''}</span>
+        <span class="ev-chip-main"><b class="mono">${evEsc(r.ratId)}</b><span class="ev-chip-sub">${sub}</span></span>
     </button>`;
+}
+function evCageRows(list, single) {
+    return `<div class="ev-cages">${evGroups(list).map(g => `
+        <div class="ev-cage">
+            ${g.no === null ? '<span class="ev-cage-no">미배정</span>'
+                : single ? `<span class="ev-cage-no mono">${evEsc(g.no)}번</span>`
+                : `<button data-ev="pickcage" data-cage="${evEsc(g.cid)}" class="ev-cage-no mono" title="이 케이지 전부 고르기" aria-label="${evEsc(g.no)}번 케이지 전부 고르기">${evEsc(g.no)}번</button>`}
+            <div class="ev-cage-rats">${g.rats.map(evChip).join('')}</div>
+        </div>`).join('')}</div>`;
 }
 function evPickerHtml(single) {
     const bnos = [...new Set(evRats.map(evBatchOf).filter(Boolean))].sort((a, b) => a - b);
     const bsum = evBatchSummary(evRats.filter(r => evPicked.has(r.ratId)));
-    const bsel = bnos.length ? `<label for="ev-batch" style="font-size:0.8rem; color:var(--ink-soft);">배치</label>
-            <select id="ev-batch" onchange="evSetBatch(this.value)" style="width:auto; min-width:90px; padding:5px; border:1px solid #C9C5B8; border-radius:2px;">
-                <option value="" ${!evBatch ? 'selected' : ''}>전체</option>
+    const bsel = bnos.length ? `<select id="ev-batch" aria-label="배치" onchange="evSetBatch(this.value)" style="width:auto; min-width:96px; padding:6px 8px;">
+                <option value="" ${!evBatch ? 'selected' : ''}>배치 전체</option>
                 ${bnos.map(b => `<option value="${b}" ${evBatch === b ? 'selected' : ''}>B${b}</option>`).join('')}
             </select>` : '';
+    const vis = evVisible();
+    const open = vis.filter(evIsOpen);
+    const done = vis.filter(r => { const c = evCheck(evType, r); return c && c.have; });
+    const dead = vis.filter(r => evStage(r).key === 'dead').length;
+    const stuck = vis.filter(r => { const c = evCheck(evType, r); return c && c.block && evStage(r).key !== 'dead'; });   // 살아 있는데 못 고르는 이유가 있는 개체
+    // 접어 둔 칸에서 고른 개체가 있으면 접히지 않는다 — 안 보이는 개체가 같이 저장되지 않게
+    const showDone = evShowDone || done.some(r => evPicked.has(r.ratId));
     return `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-        <h4 style="margin:0; color:var(--ink);">대상 ${single ? '(한 마리)' : ''}
-            <span class="mono" style="font-size:0.85rem; color:var(--ink-soft); font-weight:normal;">${evPicked.size}마리 선택${evPicked.size && bsum ? ' · ' + bsum : ''}</span></h4>
-        ${single ? (bsel ? `<div style="display:flex; gap:6px; align-items:center;">${bsel}</div>` : '') : `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <b>${evPicked.size}마리 선택${evPicked.size && bsum ? ` <span style="font-weight:400; font-size:0.85rem; color:var(--ink-soft);">${bsum}</span>` : ''}</b>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
             ${bsel}
-            <button class="btn-small db-tap" data-ev="pickall" data-on="1" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);">${evBatch ? `B${evBatch} 가능한 전부` : '가능한 전부'}</button>
-            <button class="btn-small db-tap" data-ev="pickall" data-on="0" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);">해제</button>
-        </div>`}
+            ${single ? '' : `<button class="btn-small db-tap" data-ev="pickall" data-on="1" ${open.length ? '' : 'disabled'}>${evBatch ? `B${evBatch} ` : ''}${open.length}마리 전부</button>
+            <button class="btn-small db-tap" data-ev="pickall" data-on="0" ${evPicked.size ? '' : 'disabled'}>해제</button>`}
+        </div>
     </div>
-    ${evGroups().map(([k, list]) => `
-    <div style="margin-bottom:12px;">
-        <b class="mono" style="font-size:0.85rem; color:var(--ink); display:block; margin-bottom:5px;">${evEsc(k)}</b>
-        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(165px,1fr)); gap:6px;">${list.map(evChip).join('')}</div>
-    </div>`).join('')}`;
+    ${open.length ? evCageRows(open, single) : `<div style="padding:8px 0 12px; color:var(--ink-soft); font-size:0.88rem;">${done.length ? '모두 기록되어 있습니다.' : '고를 수 있는 개체가 없습니다.'}</div>`}
+    ${stuck.length ? `<div class="ev-more">${evCageRows(stuck, true)}</div>` : ''}
+    ${done.length ? `<div class="ev-more">
+        <button type="button" data-ev="done" class="pg-linkbtn" aria-expanded="${showDone}">${showDone ? '접기' : `이미 기록된 ${done.length}마리 보기`}</button>
+        <span class="pg-note">날짜를 고칠 때만 — 고르면 덮어씁니다</span>
+        ${showDone ? evCageRows(done, single) : ''}
+    </div>` : ''}
+    ${dead && !single ? `<div class="pg-note" style="margin:8px 0 4px;">사망한 ${dead}마리는 뺐습니다.
+        지난 날짜를 채우려면 <button type="button" data-ev="go" data-view="batch" class="pg-linkbtn" style="font-size:inherit;">일괄 입력</button></div>` : ''}`;
 }
 
 function evSaveCard() {
@@ -277,9 +293,8 @@ function evSaveCard() {
             ${evType === 'sacrifice' ? fld('샘플 종류', sel('ev-sample', ['', 'Histology', 'Cast', 'Fail'], '')) : ''}
         </div>
         ${evType === 'sacrifice' ? `<div style="padding:9px 11px; margin-bottom:12px; border-radius:2px; background:var(--stock-canary-soft); border:1px solid #E3C55C; color:#6B571C; font-size:0.82rem;">
-            희생은 사망으로 기록되고 케이지 재실이 닫힙니다. 마지막 섭취 구간이 필요하면 <b>오늘 케이지별 입력을 먼저</b> 끝내세요.</div>` : ''}
-        ${evType === 'ligation' || evType === 'bapn' || evType === 'nacl' ? `<div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:12px;">
-            투약 시작일은 이 날짜 + 코호트 설정의 오프셋으로 계산됩니다. 사료 교체·조제 시작은 「오늘」 화면에 그날 뜹니다.</div>` : ''}
+            사망으로 기록되고 재실이 닫힙니다. 마지막 섭취 구간이 필요하면 <b>오늘 케이지별 입력을 먼저</b> 끝내세요.</div>` : ''}
+        ${evType === 'ligation' ? `<div class="pg-note" style="margin-bottom:12px;">투약 시작일은 이 날짜에서 코호트 설정대로 계산됩니다.</div>` : ''}
         ${evPickerHtml(false)}
         <button class="btn btn-green" data-ev="save" style="width:100%; height:48px; font-size:1rem; margin-top:6px;">
             선택한 ${evPicked.size}마리에 ${evEsc(t.label)} 기록
@@ -293,10 +308,8 @@ function evDeathCard() {
     const cid = r && evHousing[r.ratId];
     return `
     <div class="card">
-        <div style="padding:10px 12px; margin-bottom:14px; border-radius:2px; background:var(--ink); color:var(--paper); font-size:0.88rem; line-height:1.6;">
-            <div style="font-size:0.72rem; letter-spacing:0.14em; font-weight:700; opacity:0.8;">사망은 케이지별 입력에서 저장합니다</div>
-            개체를 고르면 그 케이지 입력 화면이 사망 체크가 켜진 채 열립니다. 물·사료 잔량과 체중(사체)을 함께 저장하면
-            마지막 구간이 남고, 재실이 닫히고, 마지막 생존 확인일이 자동으로 들어갑니다. 저장 뒤 사인 입력으로 이어집니다.
+        <div style="margin-bottom:14px; font-size:0.88rem; line-height:1.6;">
+            고르면 그 케이지 입력이 <b>사망 체크가 켜진 채</b> 열립니다. 물·사료 잔량과 사체 체중을 함께 저장하세요. 사인 입력은 그다음에 이어집니다.
         </div>
         ${evPickerHtml(true)}
         <button class="btn btn-red db-tap" data-ev="death" ${r ? '' : 'disabled'} style="width:100%; height:48px; font-size:1rem; margin-top:6px; ${r ? '' : 'opacity:0.5;'}">
@@ -325,7 +338,6 @@ function evJudgeCard() {
             <span class="mono" style="font-size:0.82rem; color:var(--ink-soft);">${evEsc(evStage(r).label)}</span>
             <span style="font-size:0.78rem; color:#7C2A30;">${!(r.cod || r.codFull) ? '사인 없음' : ''}${!(r.cod || r.codFull) && !r.are ? ' · ' : ''}${!r.are ? 'ARE 미판정' : ''}</span>
         </div>`).join('')}
-        <div style="font-size:0.75rem; color:var(--ink-soft); margin-top:8px;">개체를 누르면 상세가 새 탭에 열립니다. 사인은 상세의 사망 원인 창에서 넣습니다.</div>
     </div>`;
 }
 

@@ -87,25 +87,36 @@ function cfgPercentToMgPerG(pct) {
 async function renderCohortConfigView(main) {
     main.innerHTML = `
     <div class="card">
-        <h3>⚙️ 코호트 설정</h3>
-        <div style="font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px;">
-            군·시점·약물 농도를 여기서 정하면 케이지 입력과 섭취량 계산이 이 값을 따라갑니다.
-        </div>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label style="font-weight:bold; color:var(--navy);">코호트</label>
-            <select id="cfg-cohort-sel" style="padding:8px; border-radius:2px; border:1px solid #C9C5B8; min-width:140px;">
+        <div class="pg-head"><h3>코호트 설정</h3><span class="pg-note">군 · 시점 · 농도를 정하면 케이지별 입력과 섭취량 계산이 따라갑니다</span></div>
+        <div style="display:flex; gap:8px 10px; align-items:center; flex-wrap:wrap;">
+            <select id="cfg-cohort-sel" aria-label="코호트" onchange="cfgPickCohort()" style="width:auto; min-width:150px; padding:8px;">
                 <option>로딩 중...</option>
             </select>
-            <button class="btn-small btn-blue" onclick="cfgLoadSelected()">불러오기</button>
-            <span style="width:1px; height:24px; background:var(--rule);"></span>
-            <input type="number" id="cfg-new-cohort" placeholder="새 코호트 번호"
-                   style="padding:8px; border-radius:2px; border:1px solid #C9C5B8; width:140px;">
-            <button class="btn-small btn-green" onclick="cfgCreateNew()">새로 만들기</button>
+            <details style="margin-left:auto;">
+                <summary class="pg-note" style="cursor:pointer;">새 코호트</summary>
+                <div style="display:flex; gap:8px; margin-top:8px;">
+                    <input type="number" id="cfg-new-cohort" placeholder="코호트 번호" aria-label="새 코호트 번호" style="width:130px; padding:8px;">
+                    <button class="btn-small btn-green" onclick="cfgCreateNew()">만들기</button>
+                </div>
+            </details>
         </div>
     </div>
     <div id="cfg-body"></div>`;
 
     await cfgFillCohortSelector();
+    if (cfgDirty && cfgDraft) {   // 저장 안 한 채 다른 메뉴에 다녀왔으면 고치던 것을 그대로 다시 보여준다
+        const sel = document.getElementById('cfg-cohort-sel');
+        if (sel) sel.value = cfgLoadedCohort;
+        return cfgRenderBody();
+    }
+    cfgLoadSelected();
+}
+
+// 고르는 즉시 연다. 저장 안 한 변경이 있어 취소하면 고르기 전 코호트로 되돌려 놓는다
+async function cfgPickCohort() {
+    const sel = document.getElementById('cfg-cohort-sel');
+    await cfgOpen(sel.value);
+    if (cfgLoadedCohort && String(cfgLoadedCohort) !== sel.value) sel.value = cfgLoadedCohort;
 }
 
 async function cfgFillCohortSelector() {
@@ -121,8 +132,10 @@ async function cfgFillCohortSelector() {
         cfgSnap.forEach(d => { nums.add(d.id); configured.add(d.id); });
 
         const sorted = Array.from(nums).sort((a, b) => Number(b) - Number(a));
+        // 처음 고른 값 = 살아 있는 개체가 있는 가장 최근 코호트
+        const def = sorted.find(n => rats.some(r => String(r.cohort) === n && r.status !== '사망')) || sorted[0];
         sel.innerHTML = sorted.map(n =>
-            `<option value="${n}">코호트 ${n}${configured.has(n) ? ' ✓' : ' (미설정)'}</option>`
+            `<option value="${n}" ${n === def ? 'selected' : ''}>코호트 ${n}${configured.has(n) ? '' : ' (미설정)'}</option>`
         ).join('') || '<option value="">코호트 없음</option>';
     } catch (e) {
         console.error(e);
@@ -236,17 +249,14 @@ function cfgGroupsCard(c) {
                    placeholder="군 이름" style="width:130px; padding:6px; border:1px solid #C9C5B8; border-radius:2px;">
             <input type="text" value="${g.desc || ''}" onchange="cfgSetGroup(${i},'desc',this.value)"
                    placeholder="설명" style="flex:1; min-width:180px; padding:6px; border:1px solid #C9C5B8; border-radius:2px;">
-            <button class="btn-small btn-red" onclick="cfgRemoveGroup(${i})" style="padding:4px 10px;">삭제</button>
+            <button type="button" class="pg-linkbtn" onclick="cfgRemoveGroup(${i})" style="color:var(--stamp);">삭제</button>
         </div>`).join('');
 
     return `
     <div class="card">
-        <h4 style="margin-top:0; color:var(--navy);">🧪 실험군</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
-            군 코드(G0/G1…)는 랫드 ID와 연결되므로 실험 시작 후에는 바꾸지 마세요.
-        </div>
+        <div class="rd-h"><h4>실험군</h4><span class="pg-note">군 코드는 랫드 ID와 연결됩니다 — 실험 시작 후에는 바꾸지 마세요</span></div>
         ${rows}
-        <button class="btn-small btn-blue" onclick="cfgAddGroup()">+ 군 추가</button>
+        <button class="btn-small" onclick="cfgAddGroup()">+ 군 추가</button>
     </div>`;
 }
 
@@ -264,7 +274,7 @@ function cfgTimepointsCard(c) {
             return `<label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;
                         padding:5px 9px; border-radius:2px; font-size:0.85rem; white-space:nowrap;
                         border:1px solid ${on ? color : 'var(--rule)'};
-                        background:${on ? color + '18' : '#fff'}; color:${on ? color : '#555'};
+                        background:${on ? 'var(--stock-canary-soft)' : 'var(--sheet)'}; color:${on ? color : 'var(--ink-soft)'};
                         font-weight:${on ? 'bold' : 'normal'};">
                 <input type="checkbox" ${on ? 'checked' : ''} style="width:auto; margin:0;"
                        onchange="cfgToggleTimepoint('${kind}','${tp}',this.checked)">${tp}</label>`;
@@ -283,17 +293,10 @@ function cfgTimepointsCard(c) {
 
     return `
     <div class="card">
-        <h4 style="margin-top:0; color:var(--navy);">📅 검사 시점</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:12px;">
-            수술일(Ligation)이 기준입니다. W1 = 수술 후 7일, W4 = 28일.
-        </div>
+        <div class="rd-h"><h4>검사 시점</h4><span class="pg-note">수술일 기준 · W1 = 7일 · 이날 구간은 약 용량 계산에서 자동으로 빠집니다</span></div>
         <div style="display:flex; gap:22px; flex-wrap:wrap;">
-            ${mk('mr', 'MR 촬영', '#3F51B5')}
-            ${mk('bp', '혈압(BP) 측정', '#00897B')}
-        </div>
-        <div style="margin-top:10px; padding:8px 10px; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; font-size:0.82rem; color:#7a5c00;">
-            이 날들은 마취·구속 때문에 물을 평소보다 적게 마십니다. 해당 구간은 <b>처치일</b>로 표시되어
-            메트포민 용량 계산에서 자동 제외됩니다.
+            ${mk('mr', 'MR 촬영', 'var(--ink)')}
+            ${mk('bp', '혈압(BP) 측정', 'var(--ink)')}
         </div>
     </div>`;
 }
@@ -313,10 +316,7 @@ function cfgHousingCard(c) {
 
     return `
     <div class="card">
-        <h4 style="margin-top:0; color:var(--navy);">🏠 사육 기본값</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
-            케이지별 입력 화면에서 이 값이 미리 채워집니다. 그날 다르게 했으면 그 화면에서 고치면 됩니다.
-        </div>
+        <div class="rd-h"><h4>사육 기본값</h4><span class="pg-note">케이지별 입력에 미리 채워집니다</span></div>
         <div style="display:flex; gap:15px; flex-wrap:wrap;">
             ${num('cageCount',   '케이지 수',      '개',  '')}
             ${num('ratsPerCage', '케이지당 마리수', '마리', '')}
@@ -326,37 +326,19 @@ function cfgHousingCard(c) {
             ${num('bottleCount', '물통 개수',      '개',  '1이면 입력창에서 숨김')}
         </div>
 
-        <h4 style="color:var(--navy); margin:18px 0 6px;">⚖️ 빈 물통 무게 (기본값)</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
-            물통은 통마다 무게가 다르므로 <b>케이지 현황에서 자리별로</b> 넣는 것이 정확합니다.
-            여기 값은 <b>자리에 값이 없을 때만</b> 쓰이는 예비값입니다.
-        </div>
+        <div class="rd-h" style="margin-top:18px;"><h4>빈 통 무게</h4><span class="pg-note">케이지 현황에 자리별 값이 없을 때만 씁니다 · 1 g 틀리면 마신 물이 매번 1 mL씩 어긋납니다</span></div>
         <div style="display:flex; gap:15px; flex-wrap:wrap;">
             ${num('bottleTare', '기본 빈 통', 'g', '실제 쓰는 상태 그대로 (마개·급수구·패킹 포함), 마른 통으로')}
         </div>
-        <div style="margin-top:8px; padding:8px 10px; background:var(--paper); border:1px solid #e0e0e0;
-                    border-radius:2px; font-size:0.8rem; color:var(--ink-soft);">
-            이 값이 <b>1 g</b> 틀리면 매 기록의 마신 물이 <b>1 mL</b>씩 한 방향으로 어긋납니다.
-            저울 원본값이 기록마다 함께 저장되므로 나중에 값을 고쳐도 되돌려 계산할 수 있습니다.
-        </div>
 
-        <h4 style="color:var(--navy); margin:18px 0 6px;">💧 물 로스 보정</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
-            빈 케이지에 물통만 걸어두고 잰 값입니다. 증발은 <b>시간에 비례</b>하고,
-            탈착 로스는 <b>횟수마다 한 번</b>이라 따로 넣어야 주말(64시간)도 정확해집니다.
-        </div>
+        <div class="rd-h" style="margin-top:18px;"><h4>물 로스 · 농도 계산</h4><span class="pg-note">로스는 빈 케이지에 물통만 걸고 잰 값</span></div>
         <div style="display:flex; gap:15px; flex-wrap:wrap;">
             ${num('evapPerHour',     '증발량',      'g/시간', '안 건드리고 뒀을 때 시간당')}
             ${num('lossPerHandling', '탈착 로스',   'g/회',   '물통 뺐다 끼우기 1회당')}
             ${num('doseWindowDays',  '농도 기준 창', '일',     '최근 며칠의 최대 섭취로 농도를 정할지. 8 미만 금지 (7일은 결찰일 스파이크를 놓친다)')}
             ${num('doseLedgerDays',  '부족분 장부',  '일',     '덜 들어간 양을 며칠치까지 기억해 갚을지. 짧으면 누적이 목표에 못 붙는다 (파일럿: 10일 → 127, 28일 → 150)')}
         </div>
-        <h4 style="color:var(--navy); margin:18px 0 6px;">🫙 1000 mL 물통</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px;">
-            평소엔 700 통, 주말·연휴처럼 오래 버텨야 할 때 케이지별 입력에서 <b>1000 통</b>을 고릅니다.
-            1000 통은 꽂을 때마다 처음에 새다가 멈춰서 <b>탈착 로스가 700 통보다 훨씬 큽니다</b>.
-            고른 통의 값이 그다음 회차 섭취량 계산에 쓰입니다.
-        </div>
+        <div class="rd-h" style="margin-top:18px;"><h4>1000 mL 물통</h4><span class="pg-note">꽂을 때 처음에 새서 탈착 로스가 700 통보다 큽니다</span></div>
         <div style="display:flex; gap:15px; flex-wrap:wrap;">
             ${num('bigFill',            '채우는 양',   'mL',     '조제 어림 · 주말 물 예보에 쓰임')}
             ${num('bigBottleTare',      '빈 통',       'g',      '마개·급수구 포함, 마른 통으로')}
@@ -368,6 +350,12 @@ function cfgHousingCard(c) {
             아직 실측값이 없어 로스 보정 없이 계산됩니다. 값을 넣으면 이후 기록부터 반영됩니다.
         </div>` : ''}
     </div>`;
+}
+
+// 접어 둔 농도 조절 칸의 지금 값
+function cfgAdvText(d) {
+    const v = (x, dflt) => `<span class="mono">${Number(x) > 0 ? cfgShow(x, dflt) : dflt}</span>`;
+    return `보정 상한 ${v(d.gainCap, 1)}배 · 램프 ${v(d.rampDays, 0)}일 · 농도 상한 ${v(d.ceilingDose, '없음')} · 물통 최대 ${v(d.maxConc, '없음')}`;
 }
 
 function cfgDosingCard(c) {
@@ -424,8 +412,8 @@ function cfgDosingCard(c) {
             </div>`;
 
         return `
-        <div style="border:1px solid ${isWater ? 'var(--ink-blue)' : '#E3C55C'};
-                    border-radius:2px; padding:12px; margin-bottom:10px; background:${isWater ? 'var(--stock-blue-soft)' : 'var(--stock-canary-soft)'};">
+        <div style="border:1px solid var(--rule);
+                    border-radius:2px; padding:12px; margin-bottom:10px;">
             <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
                 <input type="text" value="${d.substance}" onchange="cfgSetDose(${i},'substance',this.value)"
                        style="width:130px; padding:6px; border:1px solid #C9C5B8; border-radius:2px; font-weight:bold;">
@@ -433,13 +421,15 @@ function cfgDosingCard(c) {
                     ${Object.entries(CFG_MEDIUMS).map(([k, label]) =>
                         `<option value="${k}" ${d.medium === k ? 'selected' : ''}>${label}에 섞음</option>`).join('')}
                 </select>
-                <button class="btn-small btn-red" onclick="cfgRemoveDose(${i})" style="margin-left:auto; padding:4px 10px;">삭제</button>
+                <button type="button" class="pg-linkbtn" onclick="cfgRemoveDose(${i})" style="margin-left:auto; color:var(--stamp);">삭제</button>
             </div>
 
             ${concBlock}
 
             ${isWater ? `
-            <div style="margin-top:10px; padding-top:10px; border-top:1px dashed var(--rule); display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end;">
+            <details class="cfg-adv">
+            <summary>농도 조절 <span class="pg-note" id="cfg-adv-${i}">${cfgAdvText(d)}</span></summary>
+            <div style="display:flex; gap:14px 16px; flex-wrap:wrap; align-items:flex-end; padding-top:10px;">
                 <div>
                     <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:4px;">부족분 보정 상한</div>
                     <div style="display:flex; align-items:center; gap:5px;">
@@ -473,7 +463,7 @@ function cfgDosingCard(c) {
                         <span style="font-size:0.8rem; color:var(--ink-soft);">mg/mL · 0 = 없음 · 고농도 음수 기피(기호성 저하) 방지용 물통 농도 천장 (예: 암컷 SD rat 2.0 mg/mL)</span>
                     </div>
                 </div>
-            </div>` : ''}
+            </div></details>` : ''}
 
             <div style="margin-top:10px; padding-top:10px; border-top:1px dashed var(--rule);">
                 <div style="font-size:0.78rem; color:var(--ink-soft); margin-bottom:4px;">적용 군</div>
@@ -508,13 +498,9 @@ function cfgDosingCard(c) {
 
     return `
     <div class="card">
-        <h4 style="margin-top:0; color:var(--navy);">💊 약물 · 식이 프로토콜</h4>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:12px;">
-            개체마다 수술 날짜가 다르므로 <b>절대 날짜가 아니라 "기준 + 며칠 뒤"</b>로 정합니다.
-            중간에 농도가 바뀌면 행을 두 개로 나누세요.
-        </div>
+        <div class="rd-h"><h4>약물 · 식이</h4><span class="pg-note">날짜가 아니라 「기준 + 며칠 뒤」로 정합니다 · 중간에 농도가 바뀌면 항목을 둘로 나누세요</span></div>
         ${rows || '<div style="color:var(--ink-soft); padding:10px;">등록된 항목이 없습니다.</div>'}
-        <button class="btn-small btn-blue" onclick="cfgAddDose()">+ 항목 추가</button>
+        <button class="btn-small" onclick="cfgAddDose()">+ 항목 추가</button>
     </div>`;
 }
 
@@ -579,6 +565,8 @@ function cfgSetDose(i, key, val) {
     const numeric = ['value', 'stockConc', 'startOffset', 'endOffset', 'gainCap', 'rampDays', 'ceilingDose', 'maxConc'];
     cfgDraft.dosing[i][key] = numeric.includes(key) ? cfgNum(val) : val;
     cfgMarkDirty();
+    const adv = document.getElementById('cfg-adv-' + i);
+    if (adv) adv.innerHTML = cfgAdvText(cfgDraft.dosing[i]);
     if (key === 'value' || key === 'endAnchor') cfgRenderBody();
 }
 function cfgSetDoseMedium(i, val) {

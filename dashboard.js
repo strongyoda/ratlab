@@ -648,7 +648,7 @@ function dbAlerts() {
             level: (all || inProgress) ? 'orange' : 'red',
             head: `${name}이 비어 있는 개체 ${e.missing.length}마리${all ? '' : ` (${e.total}마리 중)`}`,
             body: all
-                ? `아직 하지 않은 처치일 수 있습니다. 이미 했다면 「일괄 입력」에서 넣으세요 — 넣기 전까지 ${subs} 투약이 시작되지 않습니다.`
+                ? `아직 하지 않은 처치일 수 있습니다. 이미 했다면 「사건 기록」에서 넣으세요 — 넣기 전까지 ${subs} 투약이 시작되지 않습니다.`
                 : `같은 조건인데 일부만 비어 있습니다. 입력 누락으로 보입니다 — ${subs} 투약이 시작되지 않습니다. ${e.missing.slice(0, 10).map(dbEsc).join(', ')}${e.missing.length > 10 ? ' 외' : ''}`
         });
     });

@@ -201,6 +201,15 @@ function toggleIndividual() {
     });
 }
 
+// 끝난 코호트를 펼쳐 둔 것 (새로고침하면 다시 접힌다)
+const rosterOpen = {};
+function toggleRosterCohort(btn, c) {
+    const body = btn.closest('.card').querySelector('.rs-body');
+    rosterOpen[c] = body.hidden;
+    body.hidden = !body.hidden;
+    btn.setAttribute('aria-expanded', String(rosterOpen[c]));
+}
+
 // focusId: 랫드 상세에서 「← 랫드 명부」로 돌아올 때 그 개체 칸으로 스크롤하고 잠깐 표시한다
 async function loadDashboard(focusId = null) {
     try {
@@ -250,14 +259,24 @@ async function loadDashboard(focusId = null) {
             if(d.surgeryDate && !grp[c].surg) grp[c].surg = d.surgeryDate;
         });
 
-        let html = '<div style="width:100%; text-align:right; color:var(--ink-soft); font-size:0.85rem; margin-bottom:10px;"><i class="material-icons" aria-hidden="true" style="font-size:1rem; vertical-align:text-bottom;">touch_app</i> 랫드 번호를 누르면 상세보기로 이동합니다.</div>';
+        let html = `<div class="rs-legend">
+            <span><b style="color:var(--red);">▼</b> 직전보다 10 g 이상 빠짐</span>
+            <span><b class="sample-h">H</b> · <b class="sample-c">C</b> 조직 · 캐스트</span>
+            <span><b>S.F</b> 수술 실패</span>
+        </div>`;
 
         const sortedCohorts = Object.keys(grp).sort((a,b)=>Number(b)-Number(a));
         const allTimepoints = Object.keys(globalPodMap).sort((a,b) => globalPodMap[a] - globalPodMap[b]);
 
+        const focusCohort = focusId ? String((ratsData.find(r => r.ratId === focusId) || {}).cohort) : null;
         sortedCohorts.forEach(c => {
-            let podTag = `<span style="font-size:0.8rem; color:var(--ink-soft);">수술전</span>`;
-            if(grp[c].surg) {
+            // 끝난 코호트(생존 0)는 제목 줄만 — 누르면 펼친다. 다시 그려도(메모 저장 등) 펼친 상태는 남는다
+            const cRats = Object.values(grp[c].groups).flat();
+            const cAlive = cRats.filter(r => r.status !== '사망').length;
+            if (focusCohort === String(c)) rosterOpen[c] = true;
+            const isOpen = cAlive > 0 || !!rosterOpen[c];
+            let podTag = cAlive ? `<span style="font-size:0.8rem; color:var(--ink-soft);">수술 전</span>` : '';
+            if(cAlive && grp[c].surg) {
                 const pod = daysBetween(grp[c].surg);
                 const w = Math.floor(pod/7), d=pod%7;
                 podTag = `<span class="d-day-badge">W${w}+${d} (POD ${pod})</span>`;
@@ -295,16 +314,15 @@ async function loadDashboard(focusId = null) {
             </div>` : '';
 
             // 코호트 전체 메모
-            const memoHtml =`<div class="co-memo-box"><i class="material-icons edit-icon" onclick="toggleCoMemo('${c}')">edit</i><span id="memo-txt-${c}" class="memo-text">${chEsc(currentMemo || '')}</span><div id="memo-edit-area-${c}" style="display:none;"><input type="text" id="memo-inp-${c}" class="co-memo-input" aria-label="코호트 ${c} 메모" value="${chEsc(currentMemo)}"><button class="btn-small btn-blue" style="padding:2px 8px; margin-left:5px;" onclick="saveCoMemo('${c}')">OK</button></div></div>`;
+            const memoHtml =`<div class="co-memo-box"><button type="button" class="db-btn rs-edit" onclick="toggleCoMemo('${c}')" title="코호트 메모" aria-label="코호트 ${c} 메모 고치기"><i class="material-icons" aria-hidden="true">edit</i></button><span id="memo-txt-${c}" class="memo-text">${chEsc(currentMemo || '')}</span><div id="memo-edit-area-${c}" style="display:none;"><input type="text" id="memo-inp-${c}" class="co-memo-input" aria-label="코호트 ${c} 메모" value="${chEsc(currentMemo)}"><button class="btn-small btn-blue" style="padding:2px 8px; margin-left:5px;" onclick="saveCoMemo('${c}')">OK</button></div></div>`;
 
             // MR 체크 영역
-            let mrHtml = `<div class="mr-check-group" style="margin-left:0; margin-top:5px;"><span style="font-weight:bold; color:var(--navy); margin-right:4px;">MR:</span>`;
-            mrHtml += `<button class="db-btn" onclick="toggleMrConfig('${c}')" title="MR 체크리스트 설정" aria-label="MR 체크리스트 설정" style="display:inline-flex; padding:2px; margin-right:5px;"><i class="material-icons" aria-hidden="true" style="font-size:1.1rem; color:var(--ink-soft); vertical-align:middle;">settings</i></button>`;
+            let mrHtml = `<div class="mr-check-group"><span class="rs-k">MR</span>`;
             config.forEach(tp => {
                 const isChecked = mrChecks[tp] ? 'checked' : '';
                 mrHtml += `<label><input type="checkbox" onclick="toggleMr(event, '${c}', '${tp}')" ${isChecked}>${tp}</label>`;
             });
-            mrHtml += `</div>`;
+            mrHtml += `<button type="button" class="db-btn rs-edit" onclick="toggleMrConfig('${c}')" title="MR 시점 고르기" aria-label="코호트 ${c} MR 시점 고르기"><i class="material-icons" aria-hidden="true">settings</i></button></div>`;
 
             // MR 설정 패널
             const configPanel = `
@@ -323,19 +341,16 @@ async function loadDashboard(focusId = null) {
             </div>`;
 
             html += `<div class="card">
-                <div class="cohort-header" style="display:block;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
-                            <span style="font-weight:800; font-size:1.05rem; color:var(--ink);">Cohort ${c}</span>
-                            ${memoHtml}
-                        </div>
-                        ${podTag}
-                    </div>
-                    <div style="width:100%;">${mrHtml}</div>
-                    ${batchMemoHtml}
+                <div class="rs-head">
+                    ${cAlive ? `<span class="rs-title">Cohort ${c}</span>`
+                        : `<button type="button" class="db-btn rs-title" aria-expanded="${isOpen}" onclick="toggleRosterCohort(this, '${c}')"><i class="material-icons db-caret" aria-hidden="true">expand_more</i>Cohort ${c}</button>`}
+                    <span class="rs-count">${cAlive ? `생존 <b class="mono">${cAlive}</b> / <span class="mono">${cRats.length}</span>` : `<span class="mono">${cRats.length}</span>마리 · 종료`}</span>
+                    ${memoHtml}
+                    <span style="margin-left:auto;">${podTag}</span>
                 </div>
-                ${configPanel}
-                <div style="display:flex; flex-direction:column; gap:12px; margin-top:15px;">`;
+                <div class="rs-body" ${isOpen ? '' : 'hidden'}>
+                    <div class="rs-tools">${mrHtml}${batchMemoHtml}</div>
+                    ${configPanel}`;
 
             // 👇 그룹별로 줄(Row)을 나누어 렌더링
             const sortedGroups = Object.keys(grp[c].groups).sort();
@@ -344,9 +359,9 @@ async function loadDashboard(focusId = null) {
                 const gMemo = cData[gMemoKey] || "";
 
                 // 그룹 메모장 생성
-                const gMemoHtml = `<div class="co-memo-box" style="margin-left:10px; display:inline-flex; align-items:center;">
-                    <i class="material-icons edit-icon" onclick="toggleGrpMemo('${c}','${g}')" style="font-size:0.9rem; color:var(--ink-soft);">edit</i>
-                    <span id="memo-txt-${c}-${g}" class="memo-text" style="font-size:0.85rem; color:var(--ink-soft); font-weight:normal;">${chEsc(gMemo || '그룹 메모')}</span>
+                const gMemoHtml = `<div class="co-memo-box">
+                    <button type="button" class="db-btn rs-edit" onclick="toggleGrpMemo('${c}','${g}')" title="군 메모" aria-label="${g} 군 메모 고치기"><i class="material-icons" aria-hidden="true">edit</i></button>
+                    <span id="memo-txt-${c}-${g}" class="memo-text">${chEsc(gMemo)}</span>
                     <div id="memo-edit-area-${c}-${g}" style="display:none; align-items:center;">
                         <input type="text" id="memo-inp-${c}-${g}" class="co-memo-input" aria-label="${g} 그룹 메모" value="${chEsc(gMemo)}" style="font-size:0.8rem; padding:2px; height:20px;">
                         <button class="btn-small btn-blue" style="padding:2px 6px; margin-left:5px; font-size:0.75rem; height:24px;" onclick="saveGrpMemo('${c}','${g}')">OK</button>
@@ -354,10 +369,8 @@ async function loadDashboard(focusId = null) {
                 </div>`;
 
                 html += `
-                <div style="border:1px solid var(--rule); border-radius:2px; padding:10px; background:var(--paper);">
-                    <div style="font-weight:800; color:var(--ink); margin-bottom:8px; display:flex; align-items:center; border-bottom:1px dashed var(--rule); padding-bottom:5px;">
-                        <span class="mono">${g}</span> ${gMemoHtml}
-                    </div>`;
+                <div class="rs-grp">
+                    <div class="rs-grp-head"><b class="mono">${g}</b>${gMemoHtml}</div>`;
 
                 // 배치가 있는 코호트(14~)는 군 안에서 배치별로 작은 상자로 묶는다.
                 // 상자 안은 6칸씩 — 12마리 배치면 윗줄 01~06(월 결찰), 아랫줄 07~12(화 결찰)이 된다.
@@ -483,6 +496,10 @@ async function initDetailSelectors(targetId) {
                 cSel.value = targetRat.cohort;
                 updateRatList(targetId);
             }
+        } else {
+            // 메뉴에서 바로 열면 진행 중인 코호트를 골라 둔다 — 번호만 고르면 되게
+            const live = sortedCohorts.find(c => allRatsForDetail.some(r => String(r.cohort) === String(c) && r.status !== '사망'));
+            if (live !== undefined) { cSel.value = live; updateRatList(); }
         }
     } catch(e) { console.error(e); }
 }
@@ -516,6 +533,8 @@ function backToRatList() {
         const view = document.getElementById('view_' + dashTab.id);
         const el = id && view ? Array.from(view.querySelectorAll('[data-go-detail]')).find(b => b.dataset.goDetail === id) : null;
         if (el) {
+            const shut = el.closest('.rs-body[hidden]');   // 접어 둔 코호트의 개체면 펼치고 간다
+            if (shut) { const t = shut.closest('.card').querySelector('button.rs-title'); if (t) t.click(); }
             el.scrollIntoView({ block: 'center' });
             el.classList.add('rat-badge-focus');
             setTimeout(() => el.classList.remove('rat-badge-focus'), 2500);
@@ -578,7 +597,7 @@ async function loadDetailData(forceId = null) {
         }
 
         // (옛 레이아웃의 deathInfo/doseInfo 블록은 화면에 삽입되지 않는 죽은 코드라 제거했다.
-        //  사망·투약 표시는 아래 infoBoxes 가 담당한다.)
+        //  사망·투약 표시는 아래 요약 칸(stats)이 담당한다.)
 
         // --- 갤러리 날짜/시점 정렬 및 HTML 생성 ---
         let photos = rat.photos || [];
@@ -636,11 +655,12 @@ async function loadDetailData(forceId = null) {
         // --- 화면 UI 조합 ---
         // 현재 그룹 번호 추출 (G1 -> 1)
         const currentGroupNum = rat.group ? rat.group.replace('G', '') : '1';
-        // 1. 정보 박스 구성 (3등분 로직)
-        const infoBoxes = [];
-        infoBoxes.push(`<div class="info-row-item"><b>D+${dPlus}</b><br><span style="font-size:0.85rem; color:var(--ink-soft);">반입 후</span><br><span style="font-size:0.8rem; color:var(--ink-soft);">${rat.arrivalDate||'-'}</span></div>`);
-        infoBoxes.push(`<div class="info-row-item"><b>POD ${pod}</b><br><span style="font-size:0.85rem; color:var(--ink-soft);">수술 후</span><br><span style="font-size:0.8rem; color:var(--ink-soft);">약 ${ageAtSurgStr}주령</span></div>`);
-
+        // 1. 요약 한 줄 — POD · 반입 · (사망) · 케이지 · 섭취 · 투약. 케이지부터는 rdRenderCageInfo 가 이어서 채운다
+        const stat = (label, val, sub, cls = '') => `<div class="rd-stat ${cls}"><span class="rd-l">${label}</span><b class="rd-v">${val}</b><span class="rd-s">${sub || ''}</span></div>`;
+        const stats = [
+            stat('수술 후', `POD ${pod}`, `수술 때 약 ${ageAtSurgStr}주령`),
+            stat('반입 후', `D+${dPlus}`, `<span class="mono">${rat.arrivalDate || '-'}</span>`)
+        ];
         if (rat.status === '사망') {
             const deathPod = rat.surgeryDate && rat.deathDate ? Math.floor((new Date(rat.deathDate) - new Date(rat.surgeryDate))/(1000*60*60*24)) : '-';
             const displayCod = rat.cod || (rat.codFull ? extractLegacyCod(rat.codFull) : '미기록');
@@ -648,55 +668,41 @@ async function loadDetailData(forceId = null) {
             const displayCodSec = (rat.codSec && rat.codSec.length > 0) ? rat.codSec.join(', ') : '';
             let codText = `${displayCod}`;
             if (displayCodSec) codText += ` (+${displayCodSec})`;
-
-            infoBoxes.push(`<div class="info-row-item" style="background:var(--stock-pink-soft); border-color:var(--stock-pink);">
-                <b style="color:var(--stamp);">사망 (POD ${deathPod})</b><br>
-                <span class="mono" style="font-size:0.85rem; color:#7C2A30;">${rat.deathDate || '-'}</span><br>
-                ${rat.lastAliveDate ? `<span style="font-size:0.72rem; color:#7C2A30;">마지막 생존 확인 <span class="mono">${rat.lastAliveDate}</span>${rat.surgeryDate ? ` (POD ${Math.floor((new Date(rat.lastAliveDate) - new Date(rat.surgeryDate)) / 86400000)})` : ''}</span><br>` : ''}
-                <div style="font-size:0.75rem; color:#7C2A30; margin-top:5px; font-weight:bold; line-height:1.3; word-break:keep-all;">
-                    COD: ${chEsc(codText)}<br>ARE: ${chEsc(displayAre)}
-                </div>
-            </div>`);
-        } else if (rat.doseStartDate) {
-            infoBoxes.push(`<div class="info-row-item" style="background:var(--stock-green-soft); border-color:var(--approve);"><b style="color:var(--approve);">투약 중</b><br><span class="mono" style="font-size:0.85rem; color:var(--ink-soft);">시작: ${rat.doseStartDate}</span></div>`);
+            const lastAlive = rat.lastAliveDate ? ` · 마지막 생존 확인 <span class="mono">${rat.lastAliveDate}</span>${rat.surgeryDate ? ` (POD ${Math.floor((new Date(rat.lastAliveDate) - new Date(rat.surgeryDate)) / 86400000)})` : ''}` : '';
+            stats.push(stat('사망', `POD ${deathPod}`, `<span class="mono">${rat.deathDate || '-'}</span>${lastAlive}`, 'dead'));
+            stats.push(stat('COD', chEsc(codText), `ARE ${chEsc(displayAre)}`, 'dead text'));
+        } else if (rat.doseStartDate && !(Number(rat.cohort) >= 13.5)) {
+            // 13.5부터는 코호트 설정에서 계산한 투약 상태가 아래에 따로 나온다 — 같은 말을 두 번 하지 않는다
+            stats.push(stat('투약 중', `<span class="mono">${rat.doseStartDate}</span>`, '시작'));
         }
 
         view.innerHTML = `
             <div class="card" style="padding:20px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-                    <div style="display:flex; align-items:center; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                         <h3 class="mono" style="margin:0; font-size:1.5rem; color:var(--ink); letter-spacing:-0.02em; white-space:nowrap;">${chEsc(id)}</h3>
                         ${typeof batchChipHtml === 'function' ? batchChipHtml(rat, null, { size: '0.8rem' }) : ''}
-                        <select data-grp-change data-doc="${docId}" data-rat="${chEsc(id)}"
-                                ${Number(rat.cohort) >= 14 ? 'disabled title="군은 「사건 기록 → 군 배정」에서만 바꿉니다"' : 'title="그룹 변경 (선택 시 모든 연동 데이터가 새 ID로 자동 이동)"'} aria-label="그룹 변경"
+                        ${/* 14번 코호트부터 군은 「사건 기록 → 군 배정」에서만 바꾼다. 번호 끝에 군이 이미 보이므로 못 누르는 칸은 두지 않는다 */ Number(rat.cohort) >= 14 ? '' : `<select data-grp-change data-doc="${docId}" data-rat="${chEsc(id)}"
+                                title="그룹 변경 (선택 시 모든 연동 데이터가 새 ID로 자동 이동)" aria-label="그룹 변경"
                                 style="background:var(--sheet); color:var(--ink); border:1px solid var(--ink); border-radius:2px; padding:2px 8px; font-weight:bold; font-size:0.85rem; font-family:var(--font-mono); cursor:pointer; outline:none; appearance:none; -webkit-appearance:none; -moz-appearance:none; padding-right:22px; background-image:url('data:image/svg+xml;utf8,<svg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'10\\' height=\\'10\\' viewBox=\\'0 0 24 24\\' fill=\\'%2323282E\\'><path d=\\'M7 10l5 5 5-5z\\'/></svg>'); background-repeat:no-repeat; background-position:right 6px center;">
                             ${[0,1,2,3,4,5].map(n => `<option value="${n}" ${currentGroupNum == n ? 'selected' : ''}>G${n}</option>`).join('')}
-                        </select>
-                        ${Number(rat.cohort) >= 14 ? `<span style="font-size:0.72rem; color:var(--ink-soft); white-space:nowrap;">군은 「사건 기록 → 군 배정」에서만 바꿉니다</span>` : ''}
+                        </select>`}
                     </div>
                     <button class="btn-small" data-simple-cod data-doc="${docId}" data-cod="${chEsc(rat.cod || '')}" data-are="${chEsc(rat.are || '')}" data-death="${rat.deathDate || getTodayStr()}"
-                            style="background:${rat.status==='생존'?'var(--approve)':'var(--stamp)'}; color:white; padding:6px 15px; display:flex; align-items:center; gap:5px; border:none; border-radius:2px; cursor:pointer;" title="클릭하여 사망 정보 수정">
+                            style="background:${rat.status==='생존'?'var(--approve)':'var(--stamp)'}; color:white; padding:6px 15px; display:flex; align-items:center; gap:5px; border:none; border-radius:2px; cursor:pointer; white-space:nowrap;" title="클릭하여 사망 정보 수정">
                         <i class="material-icons" aria-hidden="true" style="font-size:18px;">${rat.status==='생존'?'check_circle':'edit'}</i> ${rat.status === '생존' ? '생존' : '사망 (수정)'}
                     </button>
                 </div>
 
-                <div class="info-row-container">${infoBoxes.join('')}</div>
+                <div class="rd-stats">${stats.join('')}<div id="rd-cage-info" style="display:contents;"><div class="rd-stat"><span class="rd-s">케이지 · 섭취량 불러오는 중...</span></div></div></div>
 
-                <div style="background:var(--paper); padding:12px 15px; border-radius:2px; border:1px solid var(--rule); margin-bottom:15px;">
-                    <h4 style="margin:0 0 8px 0; font-size:0.9rem; color:var(--navy);">
-                        <i class="material-icons" style="font-size:18px; vertical-align:middle;">grid_view</i> 케이지 · 섭취량
-                    </h4>
-                    <div id="rd-cage-info"><span style="font-size:0.85rem; color:var(--ink-soft);">불러오는 중...</span></div>
-                </div>
+                <div class="rd-cols">
 
-                <div style="display:flex; gap:20px; align-items: stretch; flex-wrap:wrap;">
+                    <div class="rd-col">
 
-                    <div style="flex:6; min-width:300px; display:flex; flex-direction:column; gap:15px;">
-
-                        <div style="background:var(--sheet); border:1px solid var(--rule); border-radius:2px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; border-bottom:2px solid var(--ink);">
-                                <span style="font-size:0.72rem; font-weight:700; letter-spacing:0.14em; color:var(--ink);">기본 일정</span>
-                                <label style="cursor:pointer; font-size:0.78rem; color:#7C2A30; font-weight:bold; display:flex; align-items:center; gap:5px; background:var(--stock-pink-soft); border:1px solid var(--stock-pink); padding:3px 8px; border-radius:2px;">
+                        <section>
+                            <div class="rd-h"><h4>일정</h4>
+                                <label style="cursor:pointer; font-size:0.8rem; display:flex; align-items:center; gap:5px;">
                                     <input type="checkbox" id="chk-sham" ${rat.isNonInduction ? 'checked' : ''}
                                         onchange="document.getElementById('surg-date-wrapper').style.display = this.checked ? 'none' : 'flex'; document.getElementById('sham-ref-wrapper').style.display = this.checked ? 'flex' : 'none'; rdSet('isNonInduction', this.checked); rdRefreshHints();" style="margin:0; width:auto;">
                                     Ligation 안 함 (Sham/Naïve)
@@ -725,12 +731,20 @@ async function loadDetailData(forceId = null) {
                                     <option value="Fail" ${rat.sampleType==='Fail'?'selected':''}>못함</option>
                                 </select>
                                 <input type="date" id="sample-d" value="${chEsc(rat.sampleDate||'')}" aria-label="샘플 채취일" onchange="rdSet('sampleDate', this.value)" style="${RD_IN}">
-                                <input type="text" id="sample-memo" value="${chEsc(rat.sampleMemo||'')}" placeholder="메모" aria-label="샘플 메모" oninput="rdSet('sampleMemo', this.value)" style="${RD_IN} font-family:inherit; flex:1; min-width:110px;">`, null, 'background:var(--stock-blue-soft);')}
-                            ${rdSchedRow('혈액검사', `<div id="rd-blood" style="display:flex; flex-direction:column; align-items:flex-start; gap:6px; width:100%;">${rdBloodHtml(rat.bloodTests || [])}</div>`, null, 'background:var(--stock-blue-soft); border-bottom:none;')}
-                        </div>
+                                <input type="text" id="sample-memo" value="${chEsc(rat.sampleMemo||'')}" placeholder="메모" aria-label="샘플 메모" oninput="rdSet('sampleMemo', this.value)" style="${RD_IN} font-family:inherit; flex:1; min-width:110px;">`, null)}
+                            ${rdSchedRow('혈액검사', `<div id="rd-blood" style="display:flex; flex-direction:column; align-items:flex-start; gap:6px; width:100%;">${rdBloodHtml(rat.bloodTests || [])}</div>`, null, 'border-bottom:none;')}
+                        </section>
 
-                        <div style="background:var(--paper); padding:15px; border-radius:2px; border:1px solid var(--rule);">
-                            <h4 style="margin:0 0 10px 0; font-size:0.9rem; color:var(--navy);"><i class="material-icons" style="font-size:18px; vertical-align:middle;">biotech</i> MR 촬영 이력 (Infarction 관찰)</h4>
+                    </div>
+
+                    <div class="rd-col">
+                        <section>
+                            <div class="rd-h"><h4>메모</h4></div>
+                            <textarea id="general-memo-area" aria-label="개체 자유 메모" rows="6" oninput="rdSet('generalMemo', this.value)" style="padding:10px; font-size:0.92rem; line-height:1.6; resize:vertical;" placeholder="특이사항을 날짜와 함께">${chEsc(rat.generalMemo || '')}</textarea>
+                        </section>
+
+                        <section>
+                            <div class="rd-h"><h4>MR · Infarction</h4></div>
 
                             <div id="mr-list-area" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
                                 ${(() => {
@@ -763,7 +777,7 @@ async function loadDetailData(forceId = null) {
                                 })()}
                             </div>
 
-                            <div style="display:flex; gap:6px; align-items:center; border-top:1px dashed var(--rule); padding-top:10px;">
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                                 ${rat.isNonInduction ?
                                     `<input type="hidden" id="new-mr-tp" value="-">
                                      <div style="font-size:0.85rem; font-weight:bold; color:#7C2A30; background:var(--stock-pink-soft); border:1px solid var(--stock-pink); padding:6px 10px; border-radius:2px; text-align:center;">시점 무관</div>`
@@ -773,42 +787,25 @@ async function loadDetailData(forceId = null) {
                                     </select>`
                                 }
                                 <input type="date" id="new-mr-d" value="${getTodayStr()}" aria-label="새 MR 촬영일" style="width:130px; padding:6px; font-size:0.85rem; border-radius:2px; border:1px solid #C9C5B8;">
-                                <button class="btn-small btn-green" onclick="addMrDate('${docId}')" style="padding:6px 12px; font-size:0.85rem;">+ 새 MR 추가</button>
+                                <button class="btn-small btn-green" onclick="addMrDate('${docId}')" style="padding:6px 12px; font-size:0.85rem;">MR 추가</button>
                             </div>
-                        </div>
-                    </div>
-
-                    <div style="flex:4; min-width:250px; display:flex; flex-direction:column; gap:15px;">
+                        </section>
                     ${window.AreMap && rat.are && String(rat.are).startsWith('O') ? `
-                    <div style="background:var(--paper); padding:15px; border-radius:2px; border:1px solid var(--rule);">
-                        <h4 style="margin:0 0 10px 0; font-size:0.9rem; color:var(--navy);"><i class="material-icons" style="font-size:18px; vertical-align:middle;">place</i> ARE 위치</h4>
+                    <section>
+                        <div class="rd-h"><h4>ARE 위치</h4></div>
                         ${AreMap.ratHtml(rat, `data-simple-cod data-doc="${docId}" data-cod="${chEsc(rat.cod || '')}" data-are="${chEsc(rat.are || '')}" data-death="${rat.deathDate || getTodayStr()}"`)}
-                    </div>` : ''}
-                    <div style="flex:1; display:flex; flex-direction:column; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; padding:15px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                            <span style="font-weight:bold; color:#7A5C00; display:flex; align-items:center; gap:5px;"><i class="material-icons" aria-hidden="true" style="font-size:18px;">note</i> 개체 자유 메모</span>
-
-                        </div>
-                        <textarea id="general-memo-area" aria-label="개체 자유 메모" oninput="rdSet('generalMemo', this.value)" style="flex:1; min-height:140px; width:100%; border:1px solid #E3C55C; border-radius:2px; padding:12px; font-size:0.95rem; line-height:1.6; resize:none; outline:none; font-family:inherit;" placeholder="실험 중 발생하는 특이사항을 시계열 순으로 자유롭게 기록하세요...">${chEsc(rat.generalMemo || '')}</textarea>
-                    </div>
+                    </section>` : ''}
                     </div>
                 </div>
             </div>
 
             <div class="card">
-                <h4 style="margin-top:0; color:var(--ink); border-bottom:1px solid var(--ink); padding-bottom:6px;">개체 라이프사이클 타임라인 (주령 기준)</h4>
-                <div style="font-size:0.8rem; color:var(--ink-soft); margin-bottom:10px; display:flex; gap:12px; flex-wrap:wrap; background:var(--paper); border:1px solid var(--rule); padding:8px; border-radius:2px;">
-                    <span>🟩 <b>반입</b></span>
-                    <span>🔺 <b style="color:#9C27B0;">OVX</b></span>
-                    <span>♦️ <b style="color:#E91E63;">수술(Ligation)</b></span>
-                    <span>🟠 <b style="color:#B45309;">고염식</b></span>
-                    <span>✴️ <b style="color:#7A5C00;">BAPN</b></span>
-                    <span>➕ <b style="color:#7B1FA2;">투약(물)</b></span>
-                    <span>🔵 <b>MR</b></span>
-                    <span>🚨 <b style="color:#d32f2f;">Infarction 발생</b></span>
-                    <span>🟦 <b style="color:#009688;">샘플</b></span>
-                    <span>❌ <b style="color:#d32f2f;">사망</b></span>
-                </div>
+                <div class="rd-h"><h4>타임라인 <span class="pg-note" style="font-weight:400;">주령</span></h4>
+                    <div class="rd-legend">
+                        <span><i style="color:#4CAF50;">■</i>반입</span><span><i style="color:#9C27B0;">▲</i>OVX</span><span><i style="color:#E91E63;">◆</i>수술</span>
+                        <span><i style="color:#B45309;">●</i>고염식</span><span><i style="color:#7A5C00;">✱</i>BAPN</span><span><i style="color:#7B1FA2;">✚</i>투약</span>
+                        <span><i style="color:#2196F3;">●</i>MR</span><span>🚨 Infarction</span><span><i style="color:#009688;">■</i>샘플</span><span><i style="color:#d32f2f;">✖</i>사망</span>
+                    </div></div>
                 <div style="height:150px; width:100%;"><canvas id="indiv-timeline-${docId}"></canvas></div>
             </div>
 
@@ -887,28 +884,26 @@ async function loadDetailData(forceId = null) {
                 </div>
             </div>
 
-            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">데일리</h4><div class="chart-area"><canvas id="dailyChart"></canvas></div>
-            <div style="margin-top:10px; text-align:center;"><button class="btn btn-blue btn-small" onclick="toggleDailyLog()">Detail ▼</button></div>
+            <div class="card"><div class="rd-h"><h4>상태 점수</h4><button type="button" id="daily-table-btn" class="pg-linkbtn" onclick="toggleDailyLog()">표로 보기</button></div><div class="chart-area" id="daily-chart-area"><canvas id="dailyChart"></canvas></div>
+           
             <div id="daily-detail-table" style="display:none; margin-top:10px;"></div></div>
 
             <div class="card">
-                <h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">혈압/체중</h4>
-                <div style="display:flex; justify-content:center; align-items:center; gap:15px; margin-bottom:10px; background:var(--paper); border:1px solid var(--rule); padding:8px; border-radius:2px;">
+                <div class="rd-h"><h4>혈압 · 체중</h4><button type="button" class="pg-linkbtn" onclick="toggleBpLog()">표로 보기</button></div>
+                <div style="display:flex; align-items:center; gap:18px;">
                     <label style="cursor:pointer; display:flex; align-items:center; font-weight:bold; color:var(--red);"><input type="checkbox" id="chk-sbp" checked onchange="renderBpChart()" style="margin-right:5px; width:auto; transform:scale(1.2);"> SBP</label>
                     <label style="cursor:pointer; display:flex; align-items:center; font-weight:bold; color:var(--green);"><input type="checkbox" id="chk-wt" checked onchange="renderBpChart()" style="margin-right:5px; width:auto; transform:scale(1.2);"> Weight</label>
                 </div>
                 <div class="chart-area"><canvas id="bpChart"></canvas></div>
-                <div style="margin-top:10px; text-align:center;"><button class="btn btn-blue btn-small" onclick="toggleBpLog()">Detail ▼</button></div>
                 <div id="bp-detail-table" style="display:none; margin-top:10px;"></div>
             </div>
 
             <div class="card" id="rd-intake-card">
-                <h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">음수 · 사료 섭취</h4>
+                <div class="rd-h"><h4>음수 · 사료 섭취</h4></div>
                 <div id="rd-intake-body" style="color:var(--ink-soft); font-size:0.85rem;">불러오는 중...</div>
             </div>
 
-            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">투약 이력</h4><div id="dose-logs"></div></div>
-            <div class="card"><h4 style="border-bottom:1px solid var(--ink); padding-bottom:6px;">기록 로그</h4><div id="rec-logs"></div></div>`
+            <div class="card" id="dose-logs-card" hidden><div class="rd-h"><h4>주사 투약 이력</h4></div><div id="dose-logs"></div></div>`
             + rdSaveBarHtml();
 
         // 항목별 저장 버튼 대신, 고친 것을 모아뒀다가 한 번에 저장한다
@@ -943,6 +938,8 @@ async function loadDetailData(forceId = null) {
         });
         tableHtml += `</table>`;
         document.getElementById('daily-detail-table').innerHTML = tableHtml;
+        // 상태 점수가 하나도 없으면 빈 그래프 자리(350px)를 두지 않는다
+        if (!dVal.length) { const a = document.getElementById('daily-chart-area'); a.style.cssText = 'height:auto; margin-top:0; font-size:0.85rem; color:var(--ink-soft);'; a.textContent = '상태 점수 기록이 없습니다.'; document.getElementById('daily-table-btn').hidden = true; }
         if(dVal.length) chMakeChart('dailyChart', {
             type:'line', data:{ labels: dLab, datasets:[{ label:'Score', data: dVal, borderColor:'#1a237e', pointStyle: pStyles, pointRadius: pSizes, pointBackgroundColor: pColors, pointBorderColor: pColors }] },
             options:{ maintainAspectRatio:false, scales: { y: { min: 0, max: 17, ticks: { stepSize: 1 } } }, plugins:{ tooltip:{ callbacks:{ footer: (ti) => { const n = dNotes[ti[0].dataIndex]; if(!n) return ''; return ['📝 메모:', ...n.match(/.{1,20}/g)]; } } } } }
@@ -978,13 +975,7 @@ async function loadDetailData(forceId = null) {
 
         let dHtml='<table><tr><th>날짜</th><th>WT(g)</th><th>Drug(mg)</th><th>Vol(ml)</th></tr>';
         const revDs = ds.docs.sort((a,b)=>new Date(b.data().date)-new Date(a.data().date));
-        if(revDs.length) { revDs.slice(0,5).forEach(d=>{const v=d.data(); const mg=v.doseMg?v.doseMg:((v.weight/1000)*4*1.15).toFixed(3); dHtml+=`<tr><td>${v.date}</td><td>${v.weight}</td><td>${Number(mg).toFixed(2)}</td><td>${v.volMl.toFixed(2)}</td></tr>`;}); document.getElementById('dose-logs').innerHTML=dHtml+'</table>'; }
-        else document.getElementById('dose-logs').innerHTML='데이터 없음';
-
-        let rHtml='<table><tr><th>날짜</th><th>시점</th><th>SBP</th><th>WT</th></tr>';
-        const sortedMs = ms.docs.map(d=>d.data()).sort((a,b)=>new Date(b.date)-new Date(a.date));
-        sortedMs.slice(0,5).forEach(v=>{rHtml+=`<tr><td>${v.date}</td><td>${v.timepoint||'-'}</td><td>${v.sbp||'-'}</td><td>${v.weight||'-'}</td></tr>`;});
-        document.getElementById('rec-logs').innerHTML = rHtml+'</table>';
+        if(revDs.length) { revDs.slice(0,5).forEach(d=>{const v=d.data(); const mg=v.doseMg?v.doseMg:((v.weight/1000)*4*1.15).toFixed(3); dHtml+=`<tr><td>${v.date}</td><td>${v.weight}</td><td>${Number(mg).toFixed(2)}</td><td>${v.volMl.toFixed(2)}</td></tr>`;}); document.getElementById('dose-logs').innerHTML=dHtml+'</table>'; document.getElementById('dose-logs-card').hidden = false; }
 
         // ==========================================
         //  개체 전용 타임라인 차트 데이터 구성 및 렌더링

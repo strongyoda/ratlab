@@ -26,19 +26,19 @@ const cgEsc = s => String(s ?? '').replace(/[&<>"']/g,
 async function renderCageStatusView(main) {
     main.innerHTML = `
     <div class="card">
-        <h3 style="margin:0 0 12px 0; border-bottom:3px double var(--ink); padding-bottom:6px;">케이지 현황</h3>
-        <div style="font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px;">
-            쥐를 끌어다 놓으면 옮겨집니다. 폰에서는 쥐를 누른 뒤 옮길 케이지를 누르세요.
-            <b>옮긴 시각이 자동으로 기록</b>되어 섭취량 계산에 반영됩니다.
-        </div>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <input type="number" id="cg-new-cage" placeholder="케이지 번호" aria-label="새 케이지 번호"
-                   style="width:120px; padding:8px; border-radius:2px; border:1px solid #C9C5B8;">
-            <button class="btn-small btn-green" onclick="cgAddCage()">케이지 추가</button>
-            <button class="btn-small" onclick="cgAutoCreate()"
-                    style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);">설정대로 일괄 생성</button>
-            <button class="btn-small btn-blue" onclick="cgLoadAll()" style="margin-left:auto;">새로고침</button>
-        </div>
+        <div class="pg-head"><h3>케이지 현황</h3>
+            <span class="pg-note"><span id="cg-summary"></span>
+                <button type="button" class="pg-linkbtn" onclick="cgLoadAll()" style="margin-left:10px;">새로고침</button></span></div>
+        <div class="pg-note">쥐를 끌어다 놓거나, 쥐를 누른 뒤 옮길 케이지를 누르세요. 옮긴 시각이 기록되어 섭취량 계산에 반영됩니다.</div>
+        <details style="margin-top:8px;">
+            <summary class="pg-note" style="cursor:pointer;">케이지 추가</summary>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+                <input type="number" id="cg-new-cage" placeholder="케이지 번호" aria-label="새 케이지 번호" style="width:130px; padding:8px;">
+                <button class="btn-small btn-green" onclick="cgAddCage()">추가</button>
+                <button class="btn-small" onclick="cgAutoCreate()">설정대로 일괄 생성</button>
+            </div>
+            <div class="pg-note" style="margin-top:8px;">케이지 번호는 <b>자리</b>입니다. 빈 통 무게를 자리에 붙여 관리하므로 물통에 자리 번호를 적고 세척 후에도 같은 자리에 꽂으세요.</div>
+        </details>
     </div>
     <div id="cg-body"><div class="card">불러오는 중...</div></div>`;
 
@@ -84,7 +84,11 @@ async function cgLoadAll() {
         cgConfigs = {};
         cfgSnap.forEach(d => { cgConfigs[d.id] = d.data(); });
 
-        // 배정 패널에서 이미 고른 코호트가 있으면 유지
+        // 배정 패널에서 이미 고른 코호트가 있으면 유지. 진행 중인 코호트가 하나뿐이면 고를 것도 없이 그 코호트
+        if (!cgCohort) {
+            const live = [...new Set(rats.filter(cgIsAlive).map(r => String(r.cohort)).filter(Boolean))];
+            if (live.length === 1) cgCohort = live[0];
+        }
         cgRats = cgCohort ? rats.filter(r => String(r.cohort) === String(cgCohort)) : [];
 
         await cgHealOrphanHousing();
@@ -170,14 +174,12 @@ function cgNoTareHtml() {
     const noTare = cgCages.filter(c => !(Number(c.bottleTare) > 0));
     if (!noTare.length) return '';
     return `
-        <div class="card" style="background:var(--stock-canary-soft); border:1px solid #E3C55C;">
-            <b style="color:#7a5c00;">빈 물통 무게가 없는 자리 ${noTare.length}개</b>
-            <div style="font-size:0.82rem; color:#7a5c00; margin:6px 0;">
-                ${noTare.slice(0, 20).map(c => c.number + '번').join(', ')}${noTare.length > 20 ? ' 외' : ''}
-                <br>물통마다 무게가 다르므로 자리마다 실측값을 넣어야 마신 물이 정확해집니다.
-                ${cgTareFallback() ? `지금은 코호트 기본값 ${cgTareFallback()}g으로 계산됩니다.` : ''}
-            </div>
-        </div>`;
+        <div class="card" style="padding:4px 16px;"><div class="pg-row">
+            <span class="pg-mark" style="background:var(--stock-canary);"></span>
+            <div class="pg-row-main"><b>빈 통 무게가 없는 자리 ${noTare.length}개</b>
+                <span class="mono">${noTare.slice(0, 20).map(c => c.number + '번').join(', ')}${noTare.length > 20 ? ' 외' : ''}</span>
+                <div class="pg-row-sub">자리마다 실측값을 넣어야 마신 물이 맞습니다.${cgTareFallback() ? ` 지금은 코호트 기본값 ${cgTareFallback()} g으로 계산됩니다.` : ''}</div></div>
+        </div></div>`;
 }
 
 async function cgSetTare(cageId, val) {
@@ -208,12 +210,6 @@ function cgPaintTare(cageId) {
         el.style.borderColor = has ? 'var(--approve)' : 'var(--stock-pink)';
         el.style.background = has ? 'var(--sheet)' : 'var(--stock-pink-soft)';
     }
-    const warn = document.querySelector(`[data-tare-warn="${cageId}"]`);
-    if (warn) {
-        const fb = cgTareFallback();
-        warn.innerHTML = has ? '' :
-            `이 자리의 물통 무게가 없습니다${fb ? ` · 지금은 기본 ${fb}g으로 계산됩니다` : ''}`;
-    }
     const box = document.getElementById('cg-no-tare');
     if (box) box.innerHTML = cgNoTareHtml();
 }
@@ -240,6 +236,9 @@ function cgRenderBody() {
         .map(r => String(r.cohort)).filter(Boolean)))
         .sort((a, b) => Number(b) - Number(a));
 
+    const sum = document.getElementById('cg-summary');
+    if (sum) sum.innerHTML = `사용 <b class="mono" style="color:var(--ink);">${occupied}</b> / <span class="mono">${cgCages.length}</span>개 · 재실 <b class="mono" style="color:var(--ink);">${cgHousing.length}</b>마리`;
+
     box.innerHTML = `
     ${cgPickedRat ? `
     <div class="card" style="background:var(--stock-canary-soft); border:1px solid #E3C55C;">
@@ -251,7 +250,7 @@ function cgRenderBody() {
 
     ${deadHoused.length ? `
     <div class="card" style="background:var(--stock-pink-soft); border:1px solid var(--stock-pink);">
-        <b style="color:var(--red);">⚠️ 사망 처리됐지만 케이지에 남아있는 개체 ${deadHoused.length}마리</b>
+        <b style="color:var(--red);">사망 처리됐지만 케이지에 남아있는 개체 ${deadHoused.length}마리</b>
         <div style="font-size:0.85rem; color:var(--ink-soft); margin:6px 0;">
             그대로 두면 마리당 섭취량이 실제보다 낮게 계산됩니다.
         </div>
@@ -260,49 +259,35 @@ function cgRenderBody() {
         </div>
     </div>` : ''}
 
-    <div class="card" style="padding-bottom:12px;">
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-            <h4 style="margin:0; color:var(--navy);">쥐 배정하기</h4>
-            <select onchange="cgPickCohort(this.value)"
-                    style="width:auto; min-width:150px; padding:7px; border-radius:2px; border:1px solid #C9C5B8;">
-                <option value="">코호트 선택...</option>
+    <div class="card" style="padding:12px 16px;">
+        <div style="display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; margin-bottom:8px;">
+            <b>미배정${cgCohort ? ` <span class="mono">${unassigned.length}</span>` : ''}</b>
+            <select onchange="cgPickCohort(this.value)" aria-label="배정할 코호트" style="width:auto; min-width:120px; padding:6px 8px;">
+                <option value="">코호트 선택</option>
                 ${cohortNums.map(n => `<option value="${n}" ${String(cgCohort) === n ? 'selected' : ''}>코호트 ${n}</option>`).join('')}
             </select>
-            ${cgCohort ? `<span style="font-size:0.85rem; color:var(--ink-soft);">미배정 ${unassigned.length}마리</span>` : ''}
         </div>
         <div id="cg-unassigned" ondragover="cgAllowDrop(event)" ondrop="cgDropToUnassigned(event)"
-             style="display:flex; flex-wrap:wrap; gap:8px; min-height:52px; padding:10px;
+             style="display:flex; flex-wrap:wrap; gap:8px; min-height:44px; padding:9px 10px; align-items:center;
                     background:var(--paper); border:1px dashed var(--rule); border-radius:2px;">
             ${!cgCohort
-                ? '<span style="color:var(--ink-soft); font-size:0.9rem;">넣을 코호트를 고르면 미배정 개체가 여기 나옵니다. (케이지에서 빼려면 이 칸으로 끌어다 놓으세요)</span>'
+                ? '<span style="color:var(--ink-soft); font-size:0.9rem;">코호트를 고르면 미배정 개체가 나옵니다</span>'
                 : (unassigned.length
                     ? unassigned.map(r => cgRatChip(r, null)).join('')
                     : (cgRats.some(cgIsAlive)
-                        ? '<span style="color:var(--ink-soft); font-size:0.9rem;">이 코호트는 모두 배정되었습니다</span>'
+                        ? '<span style="color:var(--ink-soft); font-size:0.9rem;">모두 배정되었습니다. 케이지에서 빼려면 이 칸으로 끌어다 놓으세요</span>'
                         : '<span style="color:var(--ink-soft); font-size:0.9rem;">이 코호트에 생존 개체가 없습니다</span>'))}
         </div>
     </div>
 
     <div id="cg-no-tare">${cgNoTareHtml()}</div>
 
-    <div class="card" style="padding:12px 16px;">
-        <b style="color:var(--navy);">케이지 ${cgCages.length}개</b>
-        <span style="font-size:0.85rem; color:var(--ink-soft);">
-            · 사용중 ${occupied}개 · 비어 있음 ${cgCages.length - occupied}개
-            · 재실 ${cgHousing.length}마리
-        </span>
-        <div style="font-size:0.78rem; color:var(--ink-soft); margin-top:6px;">
-            케이지 번호는 <b>자리</b>를 뜻합니다. 빈 물통 무게를 자리에 붙여 관리하므로,
-            <b>물통에 자리 번호를 적어두고 세척 후에도 같은 자리에 꽂아야</b> 합니다.
-        </div>
-    </div>
-
     ${cgCages.length ? `
     <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px;">
         ${cgCages.map(c => cgCageCard(c)).join('')}
     </div>` : `
     <div class="card" style="color:var(--ink-soft);">
-        아직 케이지가 없습니다. 위에서 번호를 넣어 추가하거나 <b>설정대로 일괄 생성</b>을 누르세요.
+        아직 케이지가 없습니다. 위의 <b>케이지 추가</b>에서 만드세요.
     </div>`}`;
 }
 
@@ -371,13 +356,9 @@ function cgCageCard(cage) {
                           background:${hasTare ? 'var(--sheet)' : 'var(--stock-pink-soft)'};">
             <span style="font-size:0.72rem; color:var(--ink-soft);">g</span>
         </div>
-        <div data-tare-warn="${cage.id}" style="font-size:0.68rem; color:var(--red); margin-top:3px;">${
-            !hasTare ? `이 자리의 물통 무게가 없습니다${tareFb ? ` · 지금은 기본 ${tareFb}g으로 계산됩니다` : ''}` : ''
-        }</div>
-
         ${occ.length === 0 ? `
-        <button class="btn-small btn-red" onclick="event.stopPropagation(); cgDeleteCage('${cage.id}')"
-                style="margin-top:8px; padding:3px 8px; font-size:0.75rem;">케이지 삭제</button>` : ''}
+        <button type="button" class="pg-linkbtn" onclick="event.stopPropagation(); cgDeleteCage('${cage.id}')"
+                style="margin-top:6px; font-size:0.75rem; color:var(--stamp);">케이지 삭제</button>` : ''}
     </div>`;
 }
 

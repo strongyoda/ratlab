@@ -152,22 +152,13 @@ async function rdDoseStatusHtml() {
         const anchor = { ligation: '수술일', ovx: 'OVX', arrival: '반입일' }[rule.startAnchor] || rule.startAnchor;
 
         const view = {
-            nodate: { c:'#7C2A30', bg:'var(--stock-pink-soft)', bd:'var(--stock-pink)', t:'투약 시작일을 알 수 없음',
-                      s:`${anchor}이 비어 있습니다. 넣기 전까지 투약이 시작되지 않습니다.` },
-            before: { c:'#6B571C', bg:'var(--stock-canary-soft)', bd:'#E3C55C', t:`투약 시작까지 ${d === null ? '-' : -d}일`,
-                      s:`${anchor} +${rule.startOffset}일부터 시작합니다.` },
-            on:     { c:'var(--ink)', bg:'var(--stock-blue-soft)', bd:'var(--ink-blue)', t: d === 0 ? '오늘 투약 시작' : `투약 중 · ${d}일째`,
-                      s:`${rule.value} ${rule.unit || 'mg/kg/day'} · 음수 투여` },
-            after:  { c:'var(--ink-soft)', bg:'var(--paper)', bd:'var(--rule)', t:'투약 종료', s:'설정된 투약 구간이 끝났습니다.' }
+            nodate: { c: 'var(--stamp)', t: '시작일을 알 수 없음', s: `${anchor}이 비어 있습니다. 넣기 전까지 투약이 시작되지 않습니다.` },
+            before: { c: '#7A5C00', t: `시작까지 ${d === null ? '-' : -d}일`, s: `${anchor} +${rule.startOffset}일부터` },
+            on:     { c: 'var(--ink)', t: d === 0 ? '오늘 시작' : `투약 ${d}일째`, s: `${rule.value} ${rule.unit || 'mg/kg/day'} · 음수 투여` },
+            after:  { c: 'var(--ink-soft)', t: '투약 종료', s: '설정된 투약 구간이 끝났습니다.' }
         }[win];
 
-        return `
-        <div style="background:${view.bg}; border:1px solid ${view.bd}; border-radius:2px;
-                    padding:10px 12px; margin-bottom:10px;">
-            <div style="font-size:0.72rem; letter-spacing:0.1em; font-weight:700; color:${view.c}; opacity:0.85;">${rule.substance}</div>
-            <div style="font-size:1.05rem; font-weight:bold; color:${view.c}; margin:2px 0;">${view.t}</div>
-            <div style="font-size:0.76rem; color:${view.c}; opacity:0.88;">${view.s}</div>
-        </div>`;
+        return `<div class="rd-stat"><span class="rd-l">${rule.substance}</span><b class="rd-v" style="color:${view.c};">${view.t}</b><span class="rd-s">${view.s}</span></div>`;
     } catch (e) { console.error(e); return ''; }
 }
 
@@ -181,12 +172,7 @@ async function rdDoseSummaryHtml(cfg, rule) {
     const base = ciDateStr(rule.startAnchor === 'ligation' ? rdRat.surgeryDate
                          : rule.startAnchor === 'ovx' ? rdRat.ovxDate
                          : rule.startAnchor === 'arrival' ? rdRat.arrivalDate : null);
-    const box = (t, s) => `
-        <div style="background:var(--paper); border:1px solid var(--rule); border-radius:2px; padding:10px 12px; margin-bottom:10px;">
-            <div style="font-size:0.72rem; letter-spacing:0.1em; font-weight:700; color:var(--ink-soft);">${rule.substance} · ${label}</div>
-            <div style="font-size:1.05rem; font-weight:bold; color:var(--ink); margin:2px 0;">${t}</div>
-            <div style="font-size:0.76rem; color:var(--ink-soft);">${s}</div>
-        </div>`;
+    const box = (t, s) => `<div class="rd-stat text"><span class="rd-l">${rule.substance} · ${label}</span><b class="rd-v">${t}</b><span class="rd-s">${s}</span></div>`;
     if (!base) return box(`${label}${endDate ? ` · ${endDate}` : ''}`, '투약 시작일을 알 수 없어 투약 기간을 계산하지 못했습니다.');
 
     const start = ciShiftDate(base, rule.startOffset);
@@ -237,8 +223,7 @@ async function rdRenderCageInfo(ratId, containerId) {
         const current = recs.find(r => !r.to);
 
         if (!current) {
-            box.innerHTML = doseHtml + `<div style="color:var(--ink-soft); font-size:0.85rem;">
-                배정된 케이지가 없습니다. ${recs.length ? `(지난 재실 ${recs.length}건)` : ''}</div>`;
+            box.innerHTML = doseHtml + `<div class="rd-stat"><span class="rd-l">케이지</span><b class="rd-v">없음</b><span class="rd-s">${recs.length ? `지난 재실 ${recs.length}건` : '배정된 적 없음'}</span></div>`;
             return;
         }
 
@@ -265,39 +250,19 @@ async function rdRenderCageInfo(ratId, containerId) {
         const last = rows[0];
         const since = doseDateOf(current.from) || '-';   // 한국 시각 날짜 (toISOString은 UTC라 오전 9시 전 입실이 전날로 보였다)
 
-        box.innerHTML = doseHtml + `
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <div style="flex:1; min-width:110px; background:var(--sheet); border:1px solid var(--rule); border-radius:2px; padding:10px; text-align:center;">
-                <div style="font-size:0.75rem; color:var(--ink-soft);">현재 케이지</div>
-                <div class="mono" style="font-size:1.4rem; font-weight:bold; color:var(--ink);">${current.cageId}번</div>
-                <div style="font-size:0.72rem; color:var(--ink-soft);">${since}부터</div>
-            </div>
-            <div style="flex:1; min-width:110px; background:var(--sheet); border:1px solid var(--rule); border-radius:2px; padding:10px; text-align:center;">
-                <div style="font-size:0.75rem; color:var(--ink-soft);">물 (최근 ${recent.length}일)</div>
-                <div class="mono" style="font-size:1.4rem; font-weight:bold; color:var(--ink-blue);">${w ? w.toFixed(0) : '-'}</div>
-                <div style="font-size:0.72rem; color:var(--ink-soft);">mL/일 · 케이지 평균</div>
-            </div>
-            <div style="flex:1; min-width:110px; background:var(--sheet); border:1px solid var(--rule); border-radius:2px; padding:10px; text-align:center;">
-                <div style="font-size:0.75rem; color:var(--ink-soft);">사료 (최근 ${recent.length}일)</div>
-                <div class="mono" style="font-size:1.4rem; font-weight:bold; color:#7A5C00;">${f ? f.toFixed(1) : '-'}</div>
-                <div style="font-size:0.72rem; color:var(--ink-soft);">g/일 · 케이지 평균</div>
-            </div>
-            ${last && last.doseCc ? `
-            <div style="flex:1; min-width:110px; background:var(--stock-blue-soft); border:1px solid var(--ink-blue); border-radius:2px; padding:10px; text-align:center;">
-                <div style="font-size:0.75rem; color:var(--ink-blue);">최근 투약</div>
-                <div class="mono" style="font-size:1.4rem; font-weight:bold; color:var(--ink);">${last.doseCc} cc</div>
-                <div class="mono" style="font-size:0.72rem; color:var(--ink-blue);">${last.dateStr}</div>
-            </div>` : ''}
-        </div>
-        ${recent.length ? `
-        <div style="margin-top:8px; font-size:0.75rem; color:var(--ink-soft);">
-            물통을 같이 쓰므로 개체별 값이 아니라 케이지 평균입니다.
-            ${recs.length > 1 ? ` · 재실 이력 ${recs.length}건` : ''}
-        </div>` : `
-        <div style="margin-top:8px; font-size:0.78rem; color:var(--ink-soft);">아직 급여 기록이 없습니다.</div>`}`;
+        // 물통을 같이 쓰므로 물·사료는 개체값이 아니라 케이지 평균이다
+        const stat = (label, val, sub) => `<div class="rd-stat"><span class="rd-l">${label}</span><b class="rd-v">${val}</b><span class="rd-s">${sub}</span></div>`;
+        const unit = u => `<span class="rd-u">${u}</span>`;
+        box.innerHTML = doseHtml
+            + stat('케이지', `${current.cageId}번`, `${since}부터${recs.length > 1 ? ` · 이동 ${recs.length - 1}회` : ''}`)
+            + (recent.length
+                ? stat('물', w ? w.toFixed(0) + unit('mL/일') : '-', `케이지 평균 · 최근 ${recent.length}일`)
+                  + stat('사료', f ? f.toFixed(1) + unit('g/일') : '-', `케이지 평균 · 최근 ${recent.length}일`)
+                : stat('물 · 사료', '-', '아직 급여 기록이 없습니다'))
+            + (last && last.doseCc ? stat('최근 원액', last.doseCc + unit('cc'), last.dateStr) : '');
     } catch (e) {
         console.error(e);
-        box.innerHTML = `<div style="color:var(--stamp); font-size:0.82rem;">케이지 정보를 불러오지 못했습니다.</div>`;
+        box.innerHTML = `<div class="rd-stat"><span class="rd-s" style="color:var(--stamp);">케이지 정보를 불러오지 못했습니다.</span></div>`;
     }
 }
 
@@ -442,9 +407,9 @@ function bloodTestsText(list) {
 }
 
 function rdSchedRow(label, inner, hintId, extraStyle = '') {
-    return `<div style="display:grid; grid-template-columns:112px minmax(0,1fr) auto; align-items:center; gap:10px; padding:7px 12px; border-bottom:1px solid var(--rule); ${extraStyle}">
-        <span style="font-size:0.8rem; font-weight:700; color:var(--ink);">${label}</span>
-        <div style="display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap;">${inner}</div>
-        ${hintId ? `<span id="${hintId}" class="mono" style="font-size:0.75rem; color:var(--ink-soft); white-space:nowrap;"></span>` : '<span></span>'}
+    return `<div class="rd-row" style="${extraStyle}">
+        <span class="rd-row-l">${label}</span>
+        <div class="rd-row-in">${inner}</div>
+        ${hintId ? `<span id="${hintId}" class="mono rd-hint"></span>` : ''}
     </div>`;
 }

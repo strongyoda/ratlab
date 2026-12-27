@@ -38,7 +38,8 @@ async function ibCloseHousing(ratId) {
 }
 
 // ---------- 점검 ----------
-// item: { group, level: 'red'|'orange'|'gray', head, body, actions:[{label, action, ...data}] }
+// item: { group, level: 'red'|'orange'|'gray', head, body, note?, actions:[{label, action, ...data}] }
+// 같은 group · level · body 인 것은 화면에서 한 줄로 묶인다 → 개체마다 다른 값(날짜·일수)은 body 가 아니라 note 에 넣는다
 function ibItems() {
     const { today, rats, alive, cages, housing, feeds, doseFeeds, meas, configs, active } = dbData;
     const out = [];
@@ -60,13 +61,13 @@ function ibItems() {
         else if (!sac && dd >= histCutoff) {
             // 사망일에 그 개체가 든 케이지의 급여 기록이 있어야 마지막 구간(잔량)이 남는다
             const row = doseFeeds.find(f => f.dateStr === dd && (f.ratIds || []).includes(r.ratId));
-            if (!row) probs.push({ level: 'orange', text: `사망일(${dd}) 급여 기록에 이 개체가 없음 — 마지막 잔량이 안 남았습니다. 그날 케이지 입력을 소급해 넣으세요`,
+            if (!row) probs.push({ level: 'orange', note: dd.slice(5), text: '사망일 급여 기록에 없음 — 마지막 잔량이 안 남았습니다. 그날 케이지 입력을 소급해 넣으세요',
                 actions: openHousing[r.ratId] ? [] : [{ label: '케이지별 입력', action: 'go', view: 'cageinput' }] });
         }
-        if (dd && !r.lastAliveDate && !sac) probs.push({ level: 'gray', text: '마지막 생존 확인일 없음 (구간 분석용 · 사인 창에서 사망일을 다시 저장하면 채워집니다)', actions: [detailBtn(r)] });
+        if (dd && !r.lastAliveDate && !sac) probs.push({ level: 'gray', text: '마지막 생존 확인일 없음 — 사인 창에서 사망일을 다시 저장하면 채워집니다', actions: [detailBtn(r)] });
         if (!(r.cod || r.codFull)) probs.push({ level: 'orange', text: '사인(COD) 없음', actions: [detailBtn(r)] });
         else if (!r.are) probs.push({ level: 'gray', text: 'ARE 미판정 (cast 뒤)', actions: [detailBtn(r)] });
-        probs.forEach(p => out.push({ group: '사망 처리', level: p.level, head: r.ratId, body: p.text, actions: p.actions }));
+        probs.forEach(p => out.push({ group: '사망 처리', level: p.level, head: r.ratId, body: p.text, note: p.note, actions: p.actions }));
     });
 
     // ── 2. 재실 ────────────────────────────────────────
@@ -93,11 +94,11 @@ function ibItems() {
         const fill = rows.find(r => !((r.noWater !== undefined && r.noWater !== null) ? r.noWater : r.noRefill));
         if (fill && fill.dateStr >= start && !(Number(fill.doseMg) > 0))
             out.push({ group: '투약', level: 'red', head: `${cage.number}번`,
-                body: `${rule.substance} 투약 중인데 ${fill.dateStr} 채움에 약이 0 — 투약이 끊겨 있습니다 (계산 대기로 막혔거나 조제를 건너뜀)`,
+                body: `${dbEsc(rule.substance)} 투약 중인데 마지막 채움에 약이 0 — 투약이 끊겨 있습니다 (계산 대기로 막혔거나 조제를 건너뜀)`, note: fill.dateStr.slice(5),
                 actions: [cageBtn(cohort, cage.id)] });
         if (fill && dbDiffDays(fill.dateStr, today) > 4)
             out.push({ group: '투약', level: 'orange', head: `${cage.number}번`,
-                body: `물을 ${fill.dateStr} 이후 안 갈았음 (${dbDiffDays(fill.dateStr, today)}일) — 농도가 그대로 남아 있고 잔량이 바닥났을 수 있습니다`,
+                body: '물을 4일 넘게 안 갈았음 — 농도가 그대로 남아 있고 잔량이 바닥났을 수 있습니다', note: `${dbDiffDays(fill.dateStr, today)}일`,
                 actions: [cageBtn(cohort, cage.id)] });
     });
 
@@ -109,12 +110,15 @@ function ibItems() {
         const gap = d ? dbDiffDays(d, today) : null;
         if (gap === null || gap > DB_WATCH_DAYS)
             out.push({ group: '기록 누락', level: 'orange', head: r.ratId,
-                body: d ? `체중이 ${gap}일째 없음 (마지막 ${d}) — kg당 계산이 옛 체중으로 돕니다` : '체중 기록이 최근 2주 안에 없음',
+                body: d ? `체중이 ${DB_WATCH_DAYS}일 넘게 없음 — kg당 계산이 옛 체중으로 돕니다` : '체중 기록이 최근 2주 안에 없음', note: d ? `${gap}일` : '',
                 actions: openHousing[r.ratId] ? [cageBtn(String(r.cohort), openHousing[r.ratId])] : [detailBtn(r)] });
     });
     // 기준일 누락 · 빈 통 무게 · 로스 상수 (대시보드와 같은 판정)
+    // 고치는 곳이 경보마다 다르다 — 빈 통 무게를 눌렀는데 사건 기록이 열리면 안 된다
+    const fixAt = h => /빈 통/.test(h) ? { label: '케이지 현황', view: 'cages' } : /로스 상수/.test(h) ? { label: '코호트 설정', view: 'cohortcfg' }
+        : /급여 기록|체중 기록/.test(h) ? { label: '케이지별 입력', view: 'cageinput' } : { label: '사건 기록', view: 'events' };
     dbAlerts().forEach(a => out.push({ group: '설정 · 기준일', level: a.level === 'red' ? 'red' : 'orange', head: '설정',
-        body: `<b>${a.head}</b> — ${a.body}`, actions: [{ label: '사건 기록', action: 'go', view: 'events' }] }));
+        body: `<b>${a.head}</b> — ${a.body}`, actions: [Object.assign({ action: 'go' }, fixAt(a.head))] }));
 
     // ── 5. 관찰 (오늘 섭취 이상) ───────────────────────
     dbIntakeIssues().filter(x => x.kind === 'bad').forEach(x => {
@@ -131,62 +135,67 @@ function ibItems() {
 
 // ---------- 화면 ----------
 const IB_GROUPS = ['사망 처리', '재실', '투약', '기록 누락', '설정 · 기준일', '관찰'];
-const IB_FACE = {
-    red:    'background:var(--stock-pink-soft); border:1px solid var(--stock-pink);',
-    orange: 'background:var(--stock-canary-soft); border:1px solid #E3C55C;',
-    gray:   'background:var(--paper); border:1px solid var(--rule);'
-};
-const IB_INK = { red: 'var(--stamp)', orange: '#7A5C00', gray: 'var(--ink-soft)' };
+const IB_MARK = { red: 'var(--stamp)', orange: 'var(--stock-canary)', gray: '#B9B4A5' };
+
+// 같은 일은 한 줄로 — 문장은 한 번만 쓰고 개체는 단추로 늘어놓는다
+function ibRows(items) {
+    const m = new Map();
+    items.forEach(i => {
+        const k = `${i.level}|${i.body}`;
+        if (!m.has(k)) m.set(k, { level: i.level, body: i.body, list: [] });
+        m.get(k).list.push(i);
+    });
+    return [...m.values()];
+}
+function ibBtn(a, html) {
+    const data = Object.entries(a).filter(([k]) => k !== 'label' && k !== 'action')
+        .map(([k, v]) => `data-${k}="${dbEsc(v)}"`).join(' ');
+    return `<button type="button" class="ib-btn db-tap" data-ib-action="${a.action}" ${data} title="${dbEsc(a.label)}">${html}</button>`;
+}
+function ibRow(row) {
+    const shared = {};   // 화면 이동(go)은 개체마다 같으므로 줄 끝에 하나만
+    const heads = row.list.map(i => {
+        const own = (i.actions || []).filter(a => a.action !== 'go');
+        (i.actions || []).filter(a => a.action === 'go').forEach(a => { shared[a.view] = a; });
+        if (i.head === '설정') return '';
+        const name = `<span class="mono">${dbEsc(i.head)}</span>${i.note ? ` <span class="ib-note">${dbEsc(i.note)}</span>` : ''}`;
+        if (!own.length) return `<span class="ib-head">${name}</span>`;
+        // 저장이 일어나는 단추(재실 닫기)는 무엇을 하는지 글자로 보여준다
+        return own.map(a => ibBtn(a, name + (a.action === 'closehousing' ? ` ${dbEsc(a.label)}` : ''))).join('');
+    }).join('');
+    const tail = Object.values(shared).map(a => ibBtn(a, dbEsc(a.label) + ' 열기')).join('');
+    return `
+    <div class="pg-row">
+        <span class="pg-mark" style="background:${IB_MARK[row.level]};"></span>
+        <div class="pg-row-main">${row.body}${row.list.length > 1 ? ` <b class="mono">${row.list.length}</b>` : ''}
+            ${heads || tail ? `<div class="ib-btns">${heads}${tail}</div>` : ''}</div>
+    </div>`;
+}
 
 function ibRender(main) {
     if (!main.ibBound) { main.addEventListener('click', ibOnClick); main.ibBound = true; }
     const items = ibItems();
     const n = { red: 0, orange: 0, gray: 0 };
     items.forEach(i => n[i.level]++);
-    const d = new Date(dbData.today + 'T00:00:00');
-
-    const btn = a => {
-        const data = Object.entries(a).filter(([k]) => k !== 'label' && k !== 'action')
-            .map(([k, v]) => `data-${k}="${dbEsc(v)}"`).join(' ');
-        return `<button class="db-tap" data-ib-action="${a.action}" ${data}
-            style="padding:4px 10px; border-radius:2px; font-size:0.78rem; font-weight:600; cursor:pointer; background:var(--sheet); color:var(--ink-blue); border:1px solid var(--ink);">${dbEsc(a.label)}</button>`;
-    };
+    const legend = (level, label, desc) => !n[level] ? '' :
+        `<span title="${desc}"><span class="pg-mark" style="display:inline-block; background:${IB_MARK[level]}; margin-right:5px;"></span>${label} <b class="mono" style="color:var(--ink);">${n[level]}</b></span>`;
 
     main.innerHTML = `
-    <div class="db-sheet">
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
-            <div class="stamp-in" style="border:2px solid var(--ink); padding:5px 12px; border-radius:2px;">
-                <div style="font-size:0.66rem; letter-spacing:0.16em; color:var(--ink-soft); font-weight:700;">EXCEPTIONS</div>
-                <div class="mono" style="font-size:1.12rem; font-weight:700; color:var(--ink);">${dbData.today} <span style="font-family:var(--font-ui);">(${wfDow[d.getDay()]})</span></div>
-            </div>
-            <div style="font-size:0.85rem; color:var(--ink-soft); line-height:1.65;">
-                미처리 <b class="mono" style="color:${items.length ? 'var(--ink)' : 'var(--approve)'};">${items.length}</b>건
-                ${n.red ? ` · 막힘 <b class="mono" style="color:var(--stamp);">${n.red}</b>` : ''}
-                ${n.orange ? ` · 빠짐 <b class="mono" style="color:#7A5C00;">${n.orange}</b>` : ''}
-                ${n.gray ? ` · 대기 <b class="mono">${n.gray}</b>` : ''}
-            </div>
-        </div>
-        <button class="btn-small db-tap" style="background:var(--paper); color:var(--ink); outline:1px solid var(--rule);" data-ib-action="refresh">새로고침</button>
-    </div>
-    ${!items.length ? `
-    <div class="card" style="background:var(--stock-green-soft); border-color:var(--approve);">
-        <span class="stamp-in" style="display:inline-block; color:var(--approve); border:2px solid var(--approve); padding:3px 10px; border-radius:2px; font-weight:800;">미처리가 없습니다</span>
-        <div style="font-size:0.8rem; color:var(--ink-soft); margin-top:8px;">진행 중 코호트의 사망 처리 · 재실 · 투약 · 체중 · 기준일 · 오늘 섭취를 점검했습니다.</div>
-    </div>` : IB_GROUPS.filter(g => items.some(i => i.group === g)).map(g => `
     <div class="card">
-        <h4 style="margin:0 0 8px 0; color:var(--ink); border-bottom:3px double var(--ink); padding-bottom:6px;">
-            ${dbEsc(g)} <span class="mono" style="font-weight:normal; font-size:0.85rem; color:var(--ink-soft);">${items.filter(i => i.group === g).length}</span>
-        </h4>
-        ${items.filter(i => i.group === g).map(i => `
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 11px; margin-bottom:6px; border-radius:2px; ${IB_FACE[i.level]}">
-            <b class="mono" style="min-width:96px; color:${IB_INK[i.level]};">${dbEsc(i.head)}</b>
-            <span style="flex:1; min-width:200px; font-size:0.84rem; color:var(--ink);">${i.body}</span>
-            <span style="display:flex; gap:6px;">${(i.actions || []).map(btn).join('')}</span>
-        </div>`).join('')}
-    </div>`).join('')}
-    <div class="card" style="font-size:0.75rem; color:var(--ink-soft);">
-        막힘(빨강)은 데이터가 틀어지는 중인 것, 빠짐(노랑)은 넣어야 할 기록, 대기(회색)는 때가 되면 할 것. 처리하면 다음 새로고침에서 사라집니다.
-    </div>
+        <div class="pg-head"><h3>미처리 <span class="mono" style="font-weight:600; font-size:0.9rem; color:var(--ink-soft);">${items.length || ''}</span></h3>
+            <span class="pg-note" style="display:inline-flex; align-items:baseline; gap:14px; flex-wrap:wrap;">
+                ${legend('red', '지금 막힘', '데이터가 틀어지는 중인 것')}
+                ${legend('orange', '빠진 기록', '넣어야 할 기록')}
+                ${legend('gray', '나중에', '때가 되면 할 것')}
+                <button type="button" class="pg-linkbtn" data-ib-action="refresh">새로고침</button>
+            </span></div>
+        ${!items.length ? `
+        <div style="color:var(--approve); font-weight:700;">미처리가 없습니다</div>
+        <div class="pg-note" style="margin-top:4px;">진행 중 코호트의 사망 처리 · 재실 · 투약 · 체중 · 기준일 · 오늘 섭취를 점검했습니다.</div>`
+        : IB_GROUPS.filter(g => items.some(i => i.group === g)).map(g => `
+        <section class="ib-sec">
+            <h4>${dbEsc(g)}</h4>
+            ${ibRows(items.filter(i => i.group === g)).map(ibRow).join('')}
+        </section>`).join('')}
     </div>`;
 }

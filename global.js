@@ -1111,6 +1111,15 @@ async function wfOpenCage(cohort, cageId, dead) {
     }
 }
 // 개체 상세를 새 탭에 연다 (지금 보던 화면은 그대로 둔다)
+// 개체를 하나 고를 때마다 목록을 다시 그리는데, 그때 위에서 고른 날짜·시점이 초기값(오늘·W4)으로 돌아갔다.
+// 다시 그리기 전 값을 되돌려 놓는다 (사건 기록 · 일괄 입력, 2026-12-27)
+function keepFormValues(ids, draw) {
+    const v = {};
+    ids.forEach(id => { const el = document.getElementById(id); if (el) v[id] = el.value; });
+    draw();
+    ids.forEach(id => { const el = document.getElementById(id); if (el && id in v) el.value = v[id]; });
+}
+
 function wfOpenDetail(ratId) {
     createNewTab('blank');
     go('detail', ratId, activeTabId);

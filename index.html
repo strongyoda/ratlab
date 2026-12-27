@@ -19,29 +19,29 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-sankey"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
-    <script src="global.js?v=20261218a"></script>
-    <script src="router.js?v=20261202c"></script>
-    <script src="input.js?v=20261202a"></script>
+    <script src="global.js?v=20261227a"></script>
+    <script src="router.js?v=20261227a"></script>
+    <script src="input.js?v=20261227a"></script>
     <script src="are_map.js?v=20260930d"></script>
-    <script src="chart.js?v=20261210b"></script>
-    <script src="cohort_config.js?v=20261209a"></script>
-    <script src="cage_manager.js?v=20261026b"></script>
-    <script src="dashboard.js?v=20261218a"></script>
-    <script src="cage_input.js?v=20261218a"></script>
-    <script src="events.js?v=20261123a"></script>
+    <script src="chart.js?v=20261227a"></script>
+    <script src="cohort_config.js?v=20261227a"></script>
+    <script src="cage_manager.js?v=20261227a"></script>
+    <script src="dashboard.js?v=20261227a"></script>
+    <script src="cage_input.js?v=20261227a"></script>
+    <script src="events.js?v=20261227a"></script>
     <script src="assign.js?v=20261026b"></script>
-    <script src="inbox.js?v=20261019b"></script>
+    <script src="inbox.js?v=20261227a"></script>
     <script src="cohort_exposure.js?v=20261202b"></script>
     <script src="intake_analysis.js?v=20261202c"></script>
-    <script src="rat_detail.js?v=20261208a"></script>
+    <script src="rat_detail.js?v=20261227a"></script>
     <script src="data_edit.js?v=20261130a"></script>
-    <script src="batch_entry.js?v=20261123a"></script>
+    <script src="batch_entry.js?v=20261227a"></script>
     <script src="media.js?v=20260903a"></script>
     <script src="mr_viewer.js?v=20261210c"></script>
     <script src="admin.js?v=20261202a"></script>
     <script src="paper_export.js?v=20261109a"></script>
     
-    <link rel="stylesheet" href="style.css?v=20261202c">
+    <link rel="stylesheet" href="style.css?v=20261227a">
 </head>
 <body>
 
@@ -74,7 +74,7 @@
 
     <div id="main-app">
         <header style="display:flex; align-items:flex-end; padding:0 20px; background:var(--sheet); border-bottom:2px solid var(--ink); box-sizing:border-box;">
-            <div style="display:flex; align-items:center; height:60px; padding-bottom:8px; box-sizing:border-box;">
+            <div style="display:flex; align-items:center; height:58px; box-sizing:border-box;">
                 <div class="menu-btn-box" onclick="toggleMenu()" style="margin-right:15px; cursor:pointer;">
                     <i class="material-icons" style="color:var(--ink)">menu</i>
                     <span class="menu-btn-text">MENU</span>
@@ -82,7 +82,7 @@
                 <span style="font-weight:900; color:var(--ink); font-size:1.15rem; margin-right:20px; white-space:nowrap; letter-spacing:-0.02em;">RLM<span style="color:var(--stamp);"> Pro</span></span>
             </div>
             
-            <div style="display:flex; flex:1; overflow-x:auto; align-items:flex-end; gap:5px; height:60px; box-sizing:border-box;">
+            <div style="display:flex; flex:1; overflow-x:auto; scrollbar-width:none; align-items:flex-end; gap:5px; height:60px; box-sizing:border-box;">
                 <div id="app-tabs-container" style="display:flex; gap:4px; height:100%; align-items:flex-end;">
                     </div>
                 <button onclick="createNewTab('blank')" style="background:none; border:none; color:var(--navy); cursor:pointer; font-weight:900; font-size:1.5rem; padding:8px 12px; line-height:1; margin-bottom:2px;" title="새 탭 열기">+</button>
@@ -93,31 +93,31 @@
 
         <nav id="sidebar">
             <div class="nav-section">기록</div>
-            <div class="nav-item" onclick="go('cageinput')"><i class="material-icons">assignment_turned_in</i>케이지별 입력</div>
-            <div class="nav-item" onclick="go('events')"><i class="material-icons">event_note</i>사건 기록</div>
-            <div class="nav-item" onclick="go('batch')"><i class="material-icons">bolt</i>일괄 입력 (수술·MR)</div>
-            <div class="nav-item" onclick="go('daily')"><i class="material-icons">edit_note</i>상태 &amp; 체중 기록</div>
-            <div class="nav-item" onclick="go('bp')"><i class="material-icons">analytics</i>BP 계산 &amp; 입력</div>
+            <div class="nav-item" data-view="cageinput" onclick="go('cageinput')"><i class="material-icons">assignment_turned_in</i>케이지별 입력</div>
+            <div class="nav-item" data-view="events" onclick="go('events')"><i class="material-icons">event_note</i>사건 기록</div>
+            <div class="nav-item" data-view="bp" onclick="go('bp')"><i class="material-icons">analytics</i>BP 계산 · 입력</div>
 
             <div class="nav-section">동물</div>
-            <div class="nav-item" onclick="go('dash')"><i class="material-icons">pets</i>랫드 명부</div>
-            <div class="nav-item" onclick="go('cages')"><i class="material-icons">grid_view</i>케이지 현황</div>
-            <div class="nav-item" onclick="go('detail')"><i class="material-icons">search</i>랫드 상세보기</div>
+            <div class="nav-item" data-view="dash" onclick="go('dash')"><i class="material-icons">pets</i>랫드 명부</div>
+            <div class="nav-item" data-view="cages" onclick="go('cages')"><i class="material-icons">grid_view</i>케이지 현황</div>
+            <div class="nav-item" data-view="detail" onclick="go('detail')"><i class="material-icons">search</i>랫드 상세</div>
 
             <div class="nav-section">점검</div>
-            <div class="nav-item" onclick="go('home')"><i class="material-icons">dashboard</i>대시보드</div>
-            <div class="nav-item" onclick="go('inbox')"><i class="material-icons">inbox</i>미처리</div>
-            <div class="nav-item" onclick="go('admin')"><i class="material-icons">admin_panel_settings</i>데이터 관리</div>
+            <div class="nav-item" data-view="home" onclick="go('home')"><i class="material-icons">dashboard</i>대시보드</div>
+            <div class="nav-item" data-view="inbox" onclick="go('inbox')"><i class="material-icons">inbox</i>미처리</div>
 
             <div class="nav-section">분석</div>
-            <div class="nav-item" onclick="go('intake')"><i class="material-icons">local_drink</i>섭취량 · 투여량</div>
-            <div class="nav-item" onclick="go('cohort')"><i class="material-icons">bar_chart</i>코호트 분석</div>
-            <div class="nav-item" onclick="go('compare')"><i class="material-icons">compare_arrows</i>코호트 비교</div>
-            <div class="nav-item" onclick="go('trend')"><i class="material-icons">trending_up</i>조건분석</div>
+            <div class="nav-item" data-view="intake" onclick="go('intake')"><i class="material-icons">local_drink</i>섭취량 · 투여량</div>
+            <div class="nav-item" data-view="cohort" onclick="go('cohort')"><i class="material-icons">bar_chart</i>코호트 분석</div>
+            <div class="nav-item" data-view="compare" onclick="go('compare')"><i class="material-icons">compare_arrows</i>코호트 비교</div>
+            <div class="nav-item" data-view="trend" onclick="go('trend')"><i class="material-icons">trending_up</i>조건 분석</div>
 
-            <div class="nav-section">설정</div>
-            <div class="nav-item" onclick="go('cohortcfg')"><i class="material-icons">settings</i>코호트 설정</div>
-            <div class="nav-item" onclick="go('add')"><i class="material-icons">add_circle</i>신규 등록</div>
+            <button type="button" class="nav-more" id="nav-more-btn" aria-expanded="false" onclick="toggleRareMenu()"><i class="material-icons" aria-hidden="true">expand_more</i>설정 · 가끔 쓰는 것</button>
+            <div class="nav-item nav-rare" data-view="batch" onclick="go('batch')"><i class="material-icons">bolt</i>일괄 입력</div>
+            <div class="nav-item nav-rare" data-view="daily" onclick="go('daily')"><i class="material-icons">edit_note</i>상태 · 체중</div>
+            <div class="nav-item nav-rare" data-view="add" onclick="go('add')"><i class="material-icons">add_circle</i>신규 등록</div>
+            <div class="nav-item nav-rare" data-view="cohortcfg" onclick="go('cohortcfg')"><i class="material-icons">settings</i>코호트 설정</div>
+            <div class="nav-item nav-rare" data-view="admin" onclick="go('admin')"><i class="material-icons">admin_panel_settings</i>데이터 관리</div>
 
             <div class="nav-item" onclick="logout()" style="margin-top:auto"><i class="material-icons">logout</i>로그아웃</div>
         </nav>
