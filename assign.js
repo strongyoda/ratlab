@@ -79,6 +79,7 @@ function raOnClick(e) {
         case 'apply': raApply(); break;
         case 'resume': raResume(); break;
         case 'reset': raResetToG0(); break;
+        case 'revertdead': raRevertPreSwitchDead(el.dataset.rat); break;
         case 'redraw': raState.plan = null; raRender(); break;
     }
 }
@@ -333,6 +334,55 @@ async function raResume() {
     } catch (e) { console.error(e); raState.busy = false; raRender(); alert('실패: ' + e.message); }
 }
 
+// 전환일 라운드 전(배정일 이전·당일) 사망이 확인된 1마리를 G0로 복귀한다 (2026-12-29).
+// 새벽 원격 배정 직후 당일 라운드에서 전환 전 사망이 발견된 경우(처치 0일) 짝 개체와 감사 로그를 보존한 채
+// 해당 개체만 rats·measurements·dailyLogs·doseLogs·ratHousing·cageFeeding.ratIds에서 G0로 되돌린다.
+async function raRevertPreSwitchDead(ratId) {
+    const rec = raState && raState.record;
+    if (!rec || !ratId || raState.busy) return;
+    const rat = raState.rats.find(r => r.ratId === ratId);
+    if (!rat || rat.status !== '사망' || raGroupNo(rat) === 0) return alert(`${ratId}은(는) 되돌릴 수 있는 배정 사망 개체가 아닙니다.`);
+    const toId = raWithGroup(ratId, 'G0');
+    if (raState.rats.some(r => r.ratId === toId)) return alert(`${toId}이(가) 이미 존재합니다. 중단했습니다.`);
+    const dd = doseDateOf(rat.deathDate);
+    if (!dd || dd > rec.date) return alert(`${ratId}의 사망일(${dd || '없음'})이 배정일(${rec.date})보다 뒤입니다.`);
+    if (!confirm(`${ratId} → ${toId} 로 되돌립니다.\n\n· 사망일 ${dd} (배정일 ${rec.date} 이전·당일 · 처치 0일)\n· 모든 기록(체중·데일리·재실·급여 ratIds)이 ${toId}로 옮겨지고 배정 기록(14_B${rec.batch})에 취소 사유가 남습니다.\n· 같은 케이지 생존 개체의 군은 그대로 유지됩니다.\n\n계속할까요?`)) return;
+
+    raState.busy = true; raRender();
+    try {
+        const left = await raApplyRenames([{ from: ratId, to: toId, group: 'G0' }]);
+        // 개체 자유 메모에 사유 추가 (기존 메모 유지)
+        const rSnap = await db.collection('rats').where('ratId', '==', toId).get();
+        const noteLine = `[배정 취소 ${getTodayStr()}] 전환일(${rec.date}) 라운드 전 사망(처치 0일)으로 ${ratId} → ${toId} 복귀`;
+        for (const d of rSnap.docs) {
+            const cur = String(d.data().generalMemo || '').trim();
+            if (!cur.includes(noteLine)) {
+                await d.ref.update({ generalMemo: cur ? `${cur}\n${noteLine}` : noteLine });
+            }
+        }
+        // groupAssignments 감사 로그에 복귀 이력 기록 + 해당 개체만 result.rats에서 제외
+        const by = (firebase.auth().currentUser && firebase.auth().currentUser.email) || null;
+        const newResult = (rec.result || []).map(it => Object.assign({}, it, {
+            rats: (it.rats || []).filter(x => x.to !== ratId && x.from !== ratId)
+        }));
+        const reverts = (rec.reverts || []).concat([{
+            from: ratId, to: toId, deathDate: dd, date: getTodayStr(),
+            at: firebase.firestore.Timestamp.now(), by, reason: '전환일 라운드 전 사망 (처치 0일)'
+        }]);
+        await db.collection('groupAssignments').doc(rec._id).update({ result: newResult, reverts });
+        clearRatsCache();
+        if (typeof invalidateDashboardDom === 'function') invalidateDashboardDom();
+        alert(left.length ? `복귀했으나 옛 ID가 남은 기록이 있습니다:\n${left.join('\n')}` : `완료 — ${ratId} → ${toId} (G0)로 되돌렸습니다.`);
+        raState.busy = false;
+        await evLoad(evCohort);
+    } catch (e) {
+        console.error(e);
+        raState.busy = false;
+        raRender();
+        alert('복귀 실패: ' + e.message);
+    }
+}
+
 // 배정 전인데 G 번호가 붙어 있는 배치(번호로 군을 미리 정하던 때 등록)를 G0로 되돌린다
 async function raResetToG0() {
     if (raState.busy) return;
@@ -478,6 +528,14 @@ async function raRenderBatch(batchNo, binfo, today) {
             ${plan && plan.dropped[k] && plan.dropped[k].length ? `<div style="font-size:0.78rem; color:#7A5C00; margin-top:4px;">케이지가 자리보다 적어 빠진 자리: ${plan.dropped[k].join(' · ')}</div>` : ''}
         </div>`;
 
+    // 배정일 이전·당일에 이미 사망한 개체(처치 0일) 중 아직 G1~G3로 남아 있는 개체 (전환 전 사망 G0 복귀 대상)
+    const preSwitchDead = rec && rec.applied ? raState.rats.filter(r => {
+        if (getBatchNo(r, Number((raState.cfg.housing || {}).batchSize) || 12) !== batchNo) return false;
+        if (r.status !== '사망' || raGroupNo(r) === 0) return false;
+        const dd = doseDateOf(r.deathDate);
+        return dd && rec.date && dd <= rec.date;
+    }) : [];
+
     body.innerHTML = `
     ${probs.length ? `<div class="card" style="padding-top:12px; padding-bottom:6px;">
         <b style="color:var(--stamp); display:block; margin-bottom:6px;">추첨 · 확정을 막았습니다 — 아래를 고친 뒤 새로고침하세요</b>
@@ -487,6 +545,13 @@ async function raRenderBatch(batchNo, binfo, today) {
         <b style="color:var(--approve);">Batch ${batchNo} 배정 기록 있음</b>
         <div style="font-size:0.82rem; margin-top:4px;">${raEsc(rec.date)} · ${raEsc(rec.by || '')} · 케이지 ${rec.result.length}개${rec.applied ? '' : ' · <b style="color:var(--stamp);">적용이 끝나지 않음</b>'}</div>
         <div class="mono" style="font-size:0.8rem; margin-top:6px;">${rec.result.map(it => `${raEsc(it.number)}번 ${raEsc(it.group)}`).join(' · ')}</div>
+        ${(rec.reverts && rec.reverts.length) ? `<div style="font-size:0.78rem; color:var(--ink-soft); margin-top:6px;">G0 복귀 이력: ${rec.reverts.map(rv => `<span class="mono">${raEsc(rv.from)}→${raEsc(rv.to)}</span> (${raEsc(rv.reason || '')})`).join(' · ')}</div>` : ''}
+        ${preSwitchDead.length ? `<div style="margin-top:8px; padding:8px 10px; background:var(--stock-canary-soft); border:1px solid #E3C55C; border-radius:2px; font-size:0.82rem; color:#6B571C;">
+            <b>전환일(${raEsc(rec.date)}) 이전·당일 사망 개체</b> — 처치 전 사망이면 G0로 복귀할 수 있습니다:
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                ${preSwitchDead.map(r => `<button data-ra="revertdead" data-rat="${raEsc(r.ratId)}" class="btn-small db-tap" style="background:#fff; color:var(--stamp); outline:1px solid var(--stamp);" ${raState.busy ? 'disabled' : ''}>${raEsc(r.ratId)} → G0로 되돌리기</button>`).join('')}
+            </div>
+        </div>` : ''}
         ${!rec.applied || inRec.length ? `<button data-ra="resume" class="btn-small btn-blue db-tap" style="margin-top:8px;" ${raState.busy ? 'disabled' : ''}>기록대로 다시 적용</button>` : ''}
     </div>` : ''}
     <div class="card">
